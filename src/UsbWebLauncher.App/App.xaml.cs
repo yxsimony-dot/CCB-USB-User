@@ -96,8 +96,7 @@ public partial class App : Application
             if (PsbcInputTrace.ManualObservation)
             {
                 _window.Title = "USB Web Launcher - 邮储真实页面诊断（手动）";
-                PsbcInputTrace.Write("psbc-real-input-process-start",
-                    new { processId = Environment.ProcessId, mode = "manual" });
+                PsbcInputTrace.Write(PsbcTraceEvent.ProcessStarted);
             }
             MainWindow = _window;
             _window.Closing += OnMainWindowClosing;
@@ -399,7 +398,7 @@ public partial class App : Application
                     token));
             _window.ViewModel.ConfigureStopBusinessCommand(
                 _ => StopBusinessSessionAsync(callbackGuard));
-            _documentsExporter = new WpfDocumentsExporter(browser, _window.DownloadSettings);
+            _documentsExporter = new WpfDocumentsExporter(browser, _window.DownloadSettings, bankFlow.Kind);
             _currentCompanyDisplay = new WpfCurrentCompanyDisplay(browser,
                 text => Dispatcher.BeginInvoke(new Action(() =>
                     callbackGuard.TryPublish(

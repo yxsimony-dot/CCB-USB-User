@@ -16,10 +16,12 @@ public sealed class PsbcInputTraceTests
         Assert.False(navigation.CanObserve(Login));
         navigation.Completed(2, false, 412, Login);
         Assert.False(navigation.CanObserve(Login));
+        Assert.Equal(PsbcTraceNavigationState.Challenge, navigation.State(Login));
         navigation.Starting(4);
         Assert.False(navigation.CanObserve(Login));
         navigation.Completed(4, true, 200, Login);
         Assert.True(navigation.CanObserve(Login));
+        Assert.Equal(PsbcTraceNavigationState.Ready, navigation.State(Login));
     }
 
     [Fact]
@@ -63,8 +65,8 @@ public sealed class PsbcInputTraceTests
 
     private static Dictionary<string, object> Sample() => new()
     {
-        ["eventType"] = "keydown", ["elapsedMs"] = 20, ["maskLength"] = 0,
-        ["documentFocused"] = true, ["fieldFocused"] = true, ["trusted"] = true,
+        ["fieldState"] = "present", ["maskState"] = "empty",
+        ["documentFocused"] = true, ["fieldFocused"] = true,
         ["connected"] = 1, ["stopped"] = 0, ["busy"] = 1
     };
 
@@ -75,18 +77,27 @@ public sealed class PsbcInputTraceTests
     public void AcceptsOnlyContentFreeTypedSamples()
     {
         var sample = Assert.Single(PsbcInputTrace.Parse(Json(Sample())));
-        Assert.Equal("keydown", sample.EventType);
-        Assert.Equal(0, sample.MaskLength);
+        Assert.Equal(PsbcTraceFieldState.Present, sample.FieldState);
+        Assert.Equal(PsbcTraceMaskState.Empty, sample.MaskState);
         Assert.True(sample.FieldFocused);
     }
 
     [Theory]
     [InlineData("eventType", "SYNTHETIC_SECRET")]
+    [InlineData("eventType", "keydown")]
     [InlineData("elapsedMs", -1)]
     [InlineData("elapsedMs", 600001)]
     [InlineData("maskLength", 65)]
     [InlineData("maskLength", -2)]
     [InlineData("maskLength", "SYNTHETIC_SECRET")]
+    [InlineData("maskLength", 0)]
+    [InlineData("key", "SYNTHETIC_SECRET")]
+    [InlineData("keyCode", 65)]
+    [InlineData("trusted", true)]
+    [InlineData("fieldState", "SYNTHETIC_SECRET")]
+    [InlineData("fieldState", 2)]
+    [InlineData("maskState", "SYNTHETIC_SECRET")]
+    [InlineData("maskState", 0)]
     [InlineData("documentFocused", "SYNTHETIC_SECRET")]
     [InlineData("connected", 2)]
     [InlineData("busy", "SYNTHETIC_SECRET")]
@@ -111,6 +122,57 @@ public sealed class PsbcInputTraceTests
     {
         Assert.Empty(PsbcInputTrace.Parse(new string(' ', 65537)));
         Assert.Empty(PsbcInputTrace.Parse(JsonSerializer.Serialize(Enumerable.Repeat(Sample(), 129))));
+    }
+
+    [Fact]
+    public void LegacyPerKeyPayloadIsRejected()
+    {
+        Assert.Empty(PsbcInputTrace.Parse("""
+            [{"eventType":"keydown","elapsedMs":20,"maskLength":0,"documentFocused":true,
+            "fieldFocused":true,"trusted":true,"connected":1,"stopped":0,"busy":1}]
+            """));
+    }
+
+    [Fact]
+    public void SerializedTraceContainsOnlyCategoricalStateAndNoPerKeyData()
+    {
+        var sample = Assert.Single(PsbcInputTrace.Parse(Json(Sample())));
+        var json = PsbcInputTrace.Serialize(PsbcTraceEvent.State, 1, PsbcTraceNavigationState.Ready, sample);
+        Assert.NotNull(json);
+        using var document = JsonDocument.Parse(json);
+        var state = document.RootElement.GetProperty("sample");
+        Assert.Equal(new[] { "FieldState", "MaskState", "DocumentFocused", "FieldFocused",
+            "Connected", "Stopped", "Busy" }, state.EnumerateObject().Select(x => x.Name));
+        Assert.Equal("Empty", state.GetProperty("MaskState").GetString());
+        Assert.DoesNotContain("elapsedMs", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("length", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("keydown", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void WriterRejectsInvalidCategoriesEvenWithoutParser()
+    {
+        var sample = Assert.Single(PsbcInputTrace.Parse(Json(Sample())));
+        Assert.Null(PsbcInputTrace.Serialize((PsbcTraceEvent)99, 0, PsbcTraceNavigationState.Ready));
+        Assert.Null(PsbcInputTrace.Serialize(PsbcTraceEvent.State, -1, PsbcTraceNavigationState.Ready));
+        Assert.Null(PsbcInputTrace.Serialize(PsbcTraceEvent.State, 0, (PsbcTraceNavigationState)99));
+        Assert.Null(PsbcInputTrace.Serialize(PsbcTraceEvent.State, 0, PsbcTraceNavigationState.Ready,
+            sample with { MaskState = (PsbcTraceMaskState)99 }));
+        Assert.Null(PsbcInputTrace.Serialize(PsbcTraceEvent.State, 0, PsbcTraceNavigationState.Ready,
+            sample with { Connected = 65 }));
+    }
+
+    [Theory]
+    [InlineData("missing", "unavailable")]
+    [InlineData("ambiguous", "unavailable")]
+    [InlineData("present", "nonempty")]
+    [InlineData("present", "invalid")]
+    public void ObservationCanReportMissingControlOrCategoricalInput(string field, string mask)
+    {
+        var sample = Sample();
+        sample["fieldState"] = field;
+        sample["maskState"] = mask;
+        Assert.Single(PsbcInputTrace.Parse(Json(sample)));
     }
 
     [Theory]

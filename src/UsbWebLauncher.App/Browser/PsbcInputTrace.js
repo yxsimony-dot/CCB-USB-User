@@ -15,67 +15,50 @@ function (operation) {
     if (operation !== 'drain') return [];
     if (!window[slot]) {
         const started = performance.now();
-        const types = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click',
-            'focus', 'blur', 'keydown', 'keyup', 'keypress', 'beforeinput', 'input',
-            'compositionstart', 'compositionupdate', 'compositionend', 'paste'];
-        let queue = [], closed = false, total = 0, previous = '';
+        let closed = false, total = 0, previous = '';
         const bit = value => value === 0 || value === 1 ? value : -1;
-        function field() {
-            return document.getElementById('ukeyLogin_div');
-        }
-        function sample(eventType, trusted) {
-            const target = field();
-            const mask = document.getElementById('ukeyLogin_input');
-            if (!target || !mask || !target.contains(mask)) return null;
-            // Read only the rendered mask, never input values or keyboard content.
-            const text = mask.textContent || '';
-            const maskLength = text.length <= 64 && /^[\u25cf*]*$/.test(text) ? text.length : -1;
-            const busy = target.getAttribute('isbusy');
-            return { eventType, elapsedMs: Math.min(600000, Math.floor(performance.now() - started)),
-                maskLength, documentFocused: document.hasFocus(),
-                fieldFocused: target === document.activeElement || target.contains(document.activeElement),
-                trusted, connected: bit(window.g_input_connectFlag),
+        function sample() {
+            const targets = document.querySelectorAll('#ukeyLogin_div');
+            const masks = document.querySelectorAll('#ukeyLogin_input');
+            const target = targets.length === 1 ? targets[0] : null;
+            const mask = masks.length === 1 ? masks[0] : null;
+            const fieldState = targets.length > 1 || masks.length > 1 ? 'ambiguous' :
+                target && mask && target.contains(mask) ? 'present' : 'missing';
+            let maskState = 'unavailable';
+            if (fieldState === 'present') {
+                // Only a category leaves this function, never length or per-key changes.
+                const text = mask.textContent || '';
+                maskState = text.length > 64 || !/^[\u25cf*]*$/.test(text) ? 'invalid' :
+                    text.length === 0 ? 'empty' : 'nonempty';
+            }
+            const busy = fieldState === 'present' ? target.getAttribute('isbusy') : null;
+            return { fieldState, maskState, documentFocused: document.hasFocus(),
+                fieldFocused: fieldState === 'present' &&
+                    (target === document.activeElement || target.contains(document.activeElement)),
+                connected: bit(window.g_input_connectFlag),
                 stopped: bit(window.g_stopSendRequest),
                 busy: busy === '0' ? 0 : busy === '1' ? 1 : -1 };
-        }
-        function append(item) {
-            if (!item || closed || total >= 1024 || queue.length >= 128) return;
-            queue.push(item);
-            total++;
-        }
-        function receive(event) {
-            if (!allowed() || performance.now() - started >= 600000) { stop(); return; }
-            const target = field();
-            if (!target || !(event.target instanceof Node) ||
-                (event.target !== target && !target.contains(event.target))) return;
-            append(sample(event.type, event.isTrusted === true));
         }
         function routeChanged() { if (!allowed()) stop(); }
         function stop() {
             if (closed) return;
             closed = true;
-            queue = [];
-            for (const type of types) document.removeEventListener(type, receive, true);
             window.removeEventListener('hashchange', routeChanged);
             window.removeEventListener('pagehide', stop);
             window.clearTimeout(expiry);
         }
-        for (const type of types)
-            document.addEventListener(type, receive, { capture: true, passive: true });
         window.addEventListener('hashchange', routeChanged);
         window.addEventListener('pagehide', stop);
         const expiry = window.setTimeout(stop, 600000);
         window[slot] = { stop, drain() {
-            if (closed) return [];
+            if (closed || total >= 1024) return [];
             if (!allowed() || performance.now() - started >= 600000) { stop(); return []; }
-            const item = sample('state', false);
-            if (item) {
-                const state = JSON.stringify({ ...item, elapsedMs: 0 });
-                if (state !== previous) { previous = state; append(item); }
-            }
-            const result = queue;
-            queue = [];
-            return result;
+            const item = sample();
+            const state = JSON.stringify(item);
+            if (state === previous) return [];
+            previous = state;
+            total++;
+            return [item];
         } };
     }
     return window[slot].drain();

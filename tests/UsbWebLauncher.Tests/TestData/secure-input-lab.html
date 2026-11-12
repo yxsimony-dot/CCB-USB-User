@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+  <title>Local Input Lab</title>
+  <style>
+    body { font: 16px Segoe UI, sans-serif; margin: 32px; color: #202422; background: #fff; }
+    input, #capture { box-sizing: border-box; width: 360px; height: 44px; padding: 8px; border: 1px solid #666; }
+    :focus { outline: 2px solid #168254; outline-offset: 2px; }
+    button { margin-top: 20px; padding: 8px 16px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Local Input Lab</h1>
+  <p id="scenario"></p>
+  <input id="native" type="password" autocomplete="off" aria-label="Synthetic input" hidden>
+  <div id="capture" tabindex="0" role="textbox" aria-label="Synthetic capture" hidden><span id="mask"></span></div>
+  <button id="submit" type="button">Submit</button>
+  <script>
+    (() => {
+      // Public test data, never copied from a credential store or a bank page.
+      const expected = 'Test123!';
+      const expectedCodes = ['KeyT', 'KeyE', 'KeyS', 'KeyT', 'Digit1', 'Digit2', 'Digit3', 'Digit1'];
+      const modes = new Set(['native', 'plain-div', 'capture', 'code-capture', 'delayed', 'partial', 'never-ready']);
+      const native = document.getElementById('native');
+      const capture = document.getElementById('capture');
+      const mask = document.getElementById('mask');
+      const submit = document.getElementById('submit');
+      let mode, target, ready = false, started = false, accepted = '';
+      let sawTrustedKey = false, clicked = false, timer;
+      let printableEvents = 0, physicalCodesMatch = true;
+
+      const focused = () => document.hasFocus() && document.activeElement === target;
+      function observeCode(event) {
+        if (event.key.length !== 1) return;
+        physicalCodesMatch = physicalCodesMatch && event.code === expectedCodes[printableEvents];
+        printableEvents++;
+      }
+      capture.addEventListener('keydown', event => {
+        if (!event.isTrusted || !focused()) return;
+        sawTrustedKey = true;
+        observeCode(event);
+        if (!ready || mode === 'plain-div' || event.key.length !== 1) return;
+        event.preventDefault();
+        if (mode === 'code-capture' && event.code !== expectedCodes[accepted.length]) return;
+        if (mode === 'partial' && accepted.length !== 0) return;
+        accepted += event.key;
+        mask.textContent = '*'.repeat(accepted.length);
+      });
+      native.addEventListener('keydown', event => {
+        if (event.isTrusted && focused()) {
+          sawTrustedKey = true;
+          observeCode(event);
+        }
+      });
+      submit.addEventListener('click', () => { clicked = true; });
+
+      window.lab = Object.freeze({
+        configure(nextMode) {
+          if (started || !modes.has(nextMode)) throw new Error('Invalid lab setup');
+          mode = nextMode;
+          target = mode === 'native' ? native : capture;
+          target.hidden = false;
+          document.getElementById('scenario').textContent = mode;
+        },
+        prepare() {
+          if (!target || started || !document.hasFocus()) return false;
+          started = true;
+          target.focus();
+          if (mode === 'delayed') timer = setTimeout(() => { ready = true; }, 1200);
+          else ready = mode !== 'never-ready';
+          return focused();
+        },
+        isReady() { return focused() && ready; },
+        check() {
+          if (!focused()) return 'control-focus-lost';
+          const value = mode === 'native' ? native.value : accepted;
+          if (value === '') return 'empty';
+          if (value === expected) return 'filled';
+          return value.length < expected.length ? 'pending' : 'invalid-feedback';
+        },
+        submit() {
+          if (clicked || this.check() !== 'filled') return 'failed';
+          submit.click();
+          return 'submitted';
+        },
+        release() {
+          clearTimeout(timer);
+          ready = false;
+          if (document.activeElement === target) target.blur();
+        },
+        observation() {
+          return {
+            sawTrustedKey, clicked,
+            physicalCodesMatch: physicalCodesMatch && printableEvents === expectedCodes.length
+          };
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

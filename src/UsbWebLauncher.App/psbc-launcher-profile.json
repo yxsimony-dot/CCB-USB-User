@@ -12,7 +12,7 @@
       "brokerPipeName": "UsbWebLauncher.NativePromptBroker.v1",
       "policyId": "psbc-uk-password-v1",
       "processPath": "",
-      "processSha256": "51B4CD503D669D8F7F6FF6E9E22EFFEEBD28CCE11262DDEC815972A424474533",
+      "processSha256": "7D46F9E074D3630F52CCA1EE8DE6840D8EDF18700901348540C2690B79D7FD9D",
       "publisherCertificateThumbprint": "4028CAD637509D4744B17EC5B42AED8D7A31E6AF",
       "windowTitle": "校验UK密码",
       "windowClass": "#32770",

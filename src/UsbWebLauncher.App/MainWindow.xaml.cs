@@ -1,3 +1,6 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -50,6 +53,28 @@ public partial class MainWindow : Window
 
     private void RefreshDownloadDirectory() => DownloadDirectoryText.Text =
         DownloadSettings.LoadError ?? "下载目录：" + DownloadSettings.DirectoryPath;
+
+    private void OnOpenDownloadDirectoryClicked(object sender, RoutedEventArgs e)
+    {
+        var directory = DownloadSettings.DirectoryPath;
+        if (!Directory.Exists(directory))
+        {
+            MessageBox.Show(this, "下载目录不存在或暂时无法访问，请确认磁盘已连接，或点击“下载目录”重新选择。",
+                "打开下载目录", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(directory) { UseShellExecute = true });
+        }
+        catch (Exception error) when (error is Win32Exception or IOException or UnauthorizedAccessException
+            or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            MessageBox.Show(this, "无法打开下载目录，请检查文件夹访问权限和磁盘连接后重试。",
+                "打开下载目录", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 
     private void OnConfigureDownloadDirectoryClicked(object sender, RoutedEventArgs e)
     {

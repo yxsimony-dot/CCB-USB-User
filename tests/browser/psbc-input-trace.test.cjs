@@ -28,14 +28,16 @@ test('observes the original field without focusing, clicking or changing DOM', t
     p.w.document.querySelector('button').addEventListener('click', () => sideEffects++);
     const before = p.w.document.body.innerHTML;
     const result = p.drain();
-    assert.equal(result[0].maskLength, 0);
+    assert.equal(result[0].maskState, 'empty');
     assert.equal(result[0].connected, 1);
     assert.equal(result[0].busy, 0);
     assert.equal(p.w.document.body.innerHTML, before);
     assert.equal(sideEffects, 0);
     assert.deepEqual(p.drain(), []);
     p.mask.textContent = '\u25cf'.repeat(7);
-    assert.equal(p.drain()[0].maskLength, 7);
+    assert.equal(p.drain()[0].maskState, 'nonempty');
+    p.mask.textContent = '\u25cf'.repeat(8);
+    assert.deepEqual(p.drain(), []);
 });
 
 test('never reads event characters, clipboard, input values or accounts', t => {
@@ -51,9 +53,11 @@ test('never reads event characters, clipboard, input values or accounts', t => {
         assert.equal(p.field.dispatchEvent(event), true);
     }
     const samples = p.drain();
-    assert.deepEqual(samples.map(x => x.eventType), ['keydown', 'keyup', 'beforeinput', 'input', 'paste']);
-    assert.deepEqual(Object.keys(samples[0]).sort(), ['eventType', 'elapsedMs', 'maskLength',
-        'documentFocused', 'fieldFocused', 'trusted', 'connected', 'stopped', 'busy'].sort());
+    assert.deepEqual(samples, []);
+    p.mask.textContent = '*';
+    const state = p.drain()[0];
+    assert.deepEqual(Object.keys(state).sort(), ['fieldState', 'maskState',
+        'documentFocused', 'fieldFocused', 'connected', 'stopped', 'busy'].sort());
 });
 
 test('ignores events outside the secure field and never exports unexpected mask text', t => {
@@ -63,11 +67,11 @@ test('ignores events outside the secure field and never exports unexpected mask 
     assert.deepEqual(p.drain(), []);
     p.mask.textContent = 'SYNTHETIC-SECRET';
     const result = p.drain();
-    assert.equal(result[0].maskLength, -1);
+    assert.equal(result[0].maskState, 'invalid');
     assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC/);
 });
 
-test('uses passive listeners and attaches once across repeated polling', t => {
+test('does not install keyboard, input or pointer event listeners', t => {
     const p = page(t);
     const original = p.w.document.addEventListener.bind(p.w.document);
     const options = [];
@@ -77,17 +81,17 @@ test('uses passive listeners and attaches once across repeated polling', t => {
     };
     p.drain();
     p.drain();
-    assert.equal(options.length, 16);
-    assert.ok(options.every(x => x.capture === true && x.passive === true));
+    // querySelectorAll may install jsdom's own selector listeners.
+    assert.ok(options.every(x => x !== undefined && x.capture !== true));
     p.field.dispatchEvent(new p.w.Event('keydown', { bubbles: true }));
-    assert.equal(p.drain().length, 1);
+    assert.deepEqual(p.drain(), []);
 });
 
-test('bounds queued events and stops all observation explicitly', t => {
+test('does not queue per-key events and stops all observation explicitly', t => {
     const p = page(t);
     p.drain();
     for (let i = 0; i < 1000; i++) p.field.dispatchEvent(new p.w.Event('keydown', { bubbles: true }));
-    assert.equal(p.drain().length, 128);
+    assert.deepEqual(p.drain(), []);
     p.run('stop');
     p.mask.textContent = '*';
     p.field.dispatchEvent(new p.w.Event('keyup', { bubbles: true }));
@@ -97,8 +101,8 @@ test('bounds queued events and stops all observation explicitly', t => {
 test('limits the total number of observations', t => {
     const p = page(t);
     let total = p.drain().length;
-    for (let batch = 0; batch < 20; batch++) {
-        for (let i = 0; i < 100; i++) p.field.dispatchEvent(new p.w.Event('keydown', { bubbles: true }));
+    for (let batch = 0; batch < 1100; batch++) {
+        p.w.g_stopSendRequest = batch % 2;
         total += p.drain().length;
     }
     assert.equal(total, 1024);
@@ -114,13 +118,45 @@ test('stops after ten minutes without needing another host poll', t => {
     assert.deepEqual(p.drain(), []);
 });
 
-test('tracks the current secure field after the bank replaces its DOM', t => {
+test('tracks categorical state after the bank replaces its DOM', t => {
     const p = page(t);
     p.drain();
     const next = p.field.cloneNode(true);
+    next.setAttribute('isbusy', '1');
     p.field.replaceWith(next);
-    next.dispatchEvent(new p.w.Event('keydown', { bubbles: true }));
-    assert.equal(p.drain()[0].eventType, 'keydown');
+    assert.equal(p.drain()[0].busy, 1);
+});
+
+test('reports missing or ambiguous controls without touching account fields', t => {
+    const p = page(t);
+    p.field.remove();
+    assert.equal(p.drain()[0].fieldState, 'missing');
+    assert.deepEqual(p.drain(), []);
+    p.w.document.body.append(p.field);
+    assert.equal(p.drain()[0].fieldState, 'present');
+    p.w.document.body.append(p.field.cloneNode(true));
+    const state = p.drain()[0];
+    assert.equal(state.fieldState, 'ambiguous');
+    assert.equal(state.maskState, 'unavailable');
+    assert.equal(state.fieldFocused, false);
+});
+
+test('different secret lengths produce identical observations and no per-key timing', t => {
+    const outputs = [];
+    for (const length of [6, 9, 20]) {
+        const p = page(t);
+        const states = p.drain();
+        for (let i = 1; i <= length; i++) {
+            p.field.dispatchEvent(new p.w.Event('keydown', { bubbles: true }));
+            p.mask.textContent = '*'.repeat(i);
+            states.push(...p.drain());
+            p.field.dispatchEvent(new p.w.Event('keyup', { bubbles: true }));
+        }
+        outputs.push(JSON.stringify(states));
+    }
+    assert.equal(outputs[0], outputs[1]);
+    assert.equal(outputs[1], outputs[2]);
+    assert.doesNotMatch(outputs[0], /elapsed|length|key|trusted/i);
 });
 
 test('stops on SPA route departure and pagehide', t => {

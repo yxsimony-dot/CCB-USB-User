@@ -116,10 +116,25 @@ public sealed class WindowsWebViewSecureInputTests
         Assert.All(native.Built!, item => Assert.Equal((ushort)0, item.Data.Keyboard.VirtualKey));
     }
 
+    [Fact]
+    public void ScanCodePartialSendReleasesOnlyAcceptedKeysWithoutRetry()
+    {
+        var native = new Native { ScanCodes = true, Accepted = 1 };
+        using var pin = ClientCertificatePin.CopyOf("Test123!".AsSpan());
+        Assert.False(new WindowsWebViewSecureInput(native).Send(Owner, 100, Target, pin, default));
+        Assert.Equal(2, native.Sends.Count);
+        var release = Assert.Single(native.Sends[1]).Data.Keyboard;
+        Assert.Equal((ushort)0, release.VirtualKey);
+        Assert.Equal((ushort)0x1e, release.ScanCode);
+        Assert.Equal(WebViewScanCodeInput.ScanCodeFlag | NativePromptInput.KeyUpFlag, release.Flags);
+        Assert.All(native.Built!, input => Assert.Equal((ushort)0, input.Data.Keyboard.VirtualKey));
+    }
+
     private sealed class Native : IWebViewSecureInputNative
     {
         public IntPtr Focus = Target;
         public bool ModifiersReleased = true, ImeReady = true, ThrowOnSend;
+        public bool ScanCodes;
         public uint? Accepted;
         public Action? OnBuild, OnPrepare;
         public ClearableSecretBuffer? Secret;
@@ -137,6 +152,12 @@ public sealed class WindowsWebViewSecureInputTests
             return Built;
         }
         public uint Send(NativePromptInput[] inputs)
+        {
+            return ScanCodes
+                ? WebViewScanCodeInput.Send(inputs, _ => 0x1e, SendCore)
+                : SendCore(inputs);
+        }
+        private uint SendCore(NativePromptInput[] inputs)
         {
             Sends.Add(inputs.ToArray());
             if (ThrowOnSend) throw new InvalidOperationException();

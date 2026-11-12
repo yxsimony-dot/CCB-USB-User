@@ -1,5 +1,6 @@
 (request) => {
     const result = status => ({ status });
+    const failure = (status, reason) => result(request?.operation === 'check' ? reason : status);
     const key = '__usbWebLauncherPsbcLoginV1';
     const normalized = text => (text || '').replace(/\s/g, '');
     const allowed = () => {
@@ -53,41 +54,66 @@
             return { status: 'waiting' };
         return { status: 'ready', tab, pane, form, password, mask, accounts, button };
     };
+    let invokingSubmit = false;
     try {
         const state = document[key];
+        const manual = request.operation === 'manual-inspect' || request.operation === 'manual-focus';
+        if (state?.mode === 'manual' && !manual) return result('unsupported');
         if (request.operation === 'release') {
             if (state?.ticket === request.ticket && state.started && document.activeElement === state.password)
                 state.password.blur();
             return result('released');
         }
         const current = fields();
-        if (current.status !== 'ready') return result(current.status);
+        if (current.status !== 'ready')
+            return failure(current.status, current.status === 'waiting' ? 'page-not-ready' : 'page-unsupported');
         const { tab, pane, form, password, mask, accounts, button } = current;
         const count = () => /^[\u25cf*]*$/.test(mask.textContent) ? mask.textContent.length : -1;
         const unchanged = () => state && state.ticket === request.ticket && state.href === location.href &&
             allowed() && state.tab === tab && state.pane === pane && state.form === form &&
             state.password === password && state.mask === mask && state.button === button &&
             accounts.every((e, i) => e === state.accounts[i] && e.value === state.accountValues[i]);
-        const focused = () => document.hasFocus() && document.activeElement === password &&
-            password.getAttribute('isbusy') === '1' && window.g_stopSendRequest === 0;
-        if (request.operation === 'inspect') {
+        const focusFailure = () => {
+            if (!document.hasFocus()) return 'document-focus-lost';
+            if (document.activeElement !== password) return 'control-focus-lost';
+            if (password.getAttribute('isbusy') !== '1') return 'capture-inactive';
+            if (window.g_stopSendRequest !== 0) return 'capture-stopped';
+            return null;
+        };
+        const neutralFocus = () => [document.body, document.documentElement].includes(document.activeElement);
+        if (request.operation === 'manual-inspect' &&
+            (count() !== 0 || state?.started || !neutralFocus())) return result('manual');
+        if (request.operation === 'inspect' || request.operation === 'manual-inspect') {
             if (count() !== 0 || state?.started) return result('unsupported');
             document[key] = { ticket: request.ticket, href: location.href,
                 tab, pane, form, password, mask, accounts, button,
-                accountValues: accounts.map(e => e.value), started: false, submitted: false };
+                accountValues: accounts.map(e => e.value), started: false, submitted: false,
+                mode: manual ? 'manual' : 'automatic' };
             return result('ready');
         }
-        if (!unchanged() || state.submitted) return result('unsupported');
+        if (!unchanged()) return failure('unsupported', 'page-target-changed');
+        if (state.submitted) return failure('unsupported', 'attempt-submitted');
+        if (request.operation === 'manual-focus') {
+            if (state.mode !== 'manual' || state.started) return result('manual');
+            // Consume before focus handlers run; this operation never enters input or submission.
+            state.started = true;
+            if (count() !== 0 || !document.hasFocus() || !neutralFocus()) return result('manual');
+            password.focus();
+            return result(document.activeElement === password ? 'focused' : 'manual');
+        }
         if (request.operation === 'prepare') {
             if (state.started || count() !== 0 || !document.hasFocus()) return result('unsupported');
             state.started = true;
             password.focus(); // Activates the bank's own startSafeInput handler.
-            return result(focused() ? 'focused' : 'failed');
+            return result(focusFailure() === null ? 'focused' : 'failed');
         }
-        if (!state.started || !focused() || !Number.isInteger(request.length) ||
-            request.length < 6 || request.length > 20) return result('failed');
+        if (!state.started) return failure('failed', 'attempt-not-started');
+        const focusProblem = focusFailure();
+        if (focusProblem) return failure('failed', focusProblem);
+        if (!Number.isInteger(request.length) || request.length < 6 || request.length > 20)
+            return failure('failed', 'invalid-request');
         const length = count();
-        if (length < 0 || length > request.length) return result('failed');
+        if (length < 0 || length > request.length) return failure('failed', 'invalid-feedback');
         if (request.operation === 'check')
             return result(length === request.length ? 'filled' : length === 0 ? 'empty' : 'pending');
         if (request.operation !== 'submit' || length !== request.length) return result('failed');
@@ -99,9 +125,10 @@
             checked.tab !== tab || checked.pane !== pane ||
             !checked.accounts.every((e, i) => e === state.accounts[i] && e.value === state.accountValues[i]) ||
             !document.hasFocus() || count() !== request.length) return result('failed');
+        invokingSubmit = true;
         button.click();
         return result('submitted');
     } catch {
-        return result('failed');
+        return invokingSubmit ? result('submission-unknown') : failure('failed', 'script-failed');
     }
 }

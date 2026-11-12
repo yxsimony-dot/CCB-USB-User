@@ -4,6 +4,17 @@ namespace UsbWebLauncher.Tests.Browser;
 
 public sealed class StatementExportIdentityTests
 {
+    [Fact]
+    public void PsbcUsesCcbConventionWithoutReplacingBankTextInsideCompany()
+    {
+        var identity = StatementExportIdentity.CreatePsbc("  建行测试/服务有限公司  ", "0507", 2);
+        Assert.Equal("02-建行测试_服务有限公司-邮储0507-对账", identity.FileStem);
+        Assert.Equal("建行测试/服务有限公司", identity.CompanyName);
+        Assert.Equal(ExportDocumentKind.Statement, identity.DocumentKind);
+        Assert.Throws<ArgumentException>(() => StatementExportIdentity.CreatePsbc("测试", "123", 2));
+        Assert.Throws<ArgumentException>(() => StatementExportIdentity.CreatePsbc(new string('司', 226), "0507", 2));
+    }
+
     [Theory]
     [InlineData(1, "01")]
     [InlineData(9, "09")]

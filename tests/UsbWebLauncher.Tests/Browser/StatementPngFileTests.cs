@@ -11,6 +11,19 @@ public sealed class StatementPngFileTests : IDisposable
     public StatementPngFileTests() => Directory.CreateDirectory(directory);
 
     [Fact]
+    public async Task PsbcUsesTheSamePngCollisionRulesWithoutOverwriting()
+    {
+        var identity = StatementExportIdentity.CreatePsbc("测试服务有限公司", "0507", 2);
+        var existing = Path.Combine(directory, "02-测试服务有限公司-邮储0507-对账.png");
+        await File.WriteAllTextAsync(existing, "preserve existing screenshot");
+        using var file = StatementPngFile.Create(directory, identity);
+        await File.WriteAllBytesAsync(file.TempPath, Png);
+        Assert.Equal(Path.Combine(directory, "02-测试服务有限公司-邮储0507-对账 (2).png"),
+            await file.CompleteAsync(default));
+        Assert.Equal("preserve existing screenshot", await File.ReadAllTextAsync(existing));
+    }
+
+    [Fact]
     public async Task PublishesScreenshotWithStatementNamingAndPreservesBytes()
     {
         var file = StatementPngFile.Create(directory, Identity);

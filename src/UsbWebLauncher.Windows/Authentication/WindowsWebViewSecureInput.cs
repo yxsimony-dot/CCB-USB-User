@@ -21,6 +21,7 @@ public sealed class WindowsWebViewSecureInput
 {
     private readonly IWebViewSecureInputNative _native;
     public WindowsWebViewSecureInput() : this(new WebViewSecureInputNative()) { }
+    public WindowsWebViewSecureInput(bool useScanCodes) : this(new WebViewSecureInputNative(useScanCodes)) { }
     internal WindowsWebViewSecureInput(IWebViewSecureInputNative native) => _native = native;
 
     public IntPtr Prepare(IntPtr owner, uint browserProcessId)
@@ -71,10 +72,11 @@ public sealed class WindowsWebViewSecureInput
     }
 }
 
-internal sealed class WebViewSecureInputNative : IWebViewSecureInputNative
+internal sealed class WebViewSecureInputNative(bool useScanCodes = false) : IWebViewSecureInputNative
 {
     private readonly WindowsNativePromptInputMethod _ime = new();
     private readonly WindowsNativePromptCapsLock _modifiers = new();
+    private IntPtr _keyboardLayout;
     public IntPtr CaptureFocus(IntPtr owner, uint browserProcessId)
     {
         if (owner == IntPtr.Zero || browserProcessId == 0 || GetForegroundWindow() != owner) return IntPtr.Zero;
@@ -90,14 +92,33 @@ internal sealed class WebViewSecureInputNative : IWebViewSecureInputNative
             name.ToString().StartsWith("Chrome_", StringComparison.Ordinal) ? info.Focus : IntPtr.Zero;
     }
     public bool PrepareInputMethod(IntPtr target) => _ime.Prepare(target);
-    public bool IsInputMethodReady(IntPtr target) => _ime.IsReady(target);
+    public bool IsInputMethodReady(IntPtr target) => _ime.IsReady(target) &&
+        (!useScanCodes || _keyboardLayout == IntPtr.Zero ||
+            GetKeyboardLayout(GetWindowThreadProcessId(target, out _)) == _keyboardLayout);
     public bool AreModifiersReleased() => _modifiers.AreModifiersReleased();
     public NativePromptInput[]? Build(ClearableSecretBuffer pin, IntPtr target)
     {
+        _keyboardLayout = IntPtr.Zero;
         using var session = WindowsNativePromptKeyboardSession.TryOpen(target);
-        return session is null ? null : new NativePromptInputBatchBuilder().Build(pin, target);
+        if (session is null) return null;
+        if (useScanCodes)
+        {
+            _keyboardLayout = GetKeyboardLayout(GetWindowThreadProcessId(target, out _));
+            if (_keyboardLayout == IntPtr.Zero) return null;
+        }
+        return new NativePromptInputBatchBuilder().Build(pin, target);
     }
-    public uint Send(NativePromptInput[] inputs) => SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativePromptInput>());
+    public uint Send(NativePromptInput[] inputs)
+    {
+        if (!useScanCodes) return SendNative(inputs);
+        if (_keyboardLayout == IntPtr.Zero) return 0;
+        // Keep virtual identities in the caller so partial-send cleanup can
+        // release each accepted key. Convert releases with this same layout.
+        return WebViewScanCodeInput.Send(inputs,
+            key => MapVirtualKeyExW(key, 4 /* MAPVK_VK_TO_VSC_EX */, _keyboardLayout), SendNative);
+    }
+    private static uint SendNative(NativePromptInput[] inputs) =>
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativePromptInput>());
 
     [StructLayout(LayoutKind.Sequential)]
     private struct GuiThreadInfo
@@ -112,4 +133,6 @@ internal sealed class WebViewSecureInputNative : IWebViewSecureInputNative
     [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr window, StringBuilder name, int size);
     [DllImport("user32.dll")] private static extern uint SendInput(uint count, [In] NativePromptInput[] inputs, int size);
+    [DllImport("user32.dll")] private static extern IntPtr GetKeyboardLayout(uint thread);
+    [DllImport("user32.dll")] private static extern uint MapVirtualKeyExW(uint code, uint mapType, IntPtr layout);
 }

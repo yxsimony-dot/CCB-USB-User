@@ -25,13 +25,13 @@
       }
     },
     {
-      "PolicyHash": "C5550D9D5FA92685679D9F389EE397AC7532454917FE3448AFCB0086C2276144",
+      "PolicyHash": "0B11DD8A5A42AF4062E759EC5A95AE9BFF56083024EA1D72201C81DBC6F62460",
       "Prompt": {
         "Enabled": true,
         "BrokerPipeName": "UsbWebLauncher.NativePromptBroker.v1",
         "PolicyId": "psbc-uk-password-v1",
         "ProcessPath": "",
-        "ProcessSha256": "51B4CD503D669D8F7F6FF6E9E22EFFEEBD28CCE11262DDEC815972A424474533",
+        "ProcessSha256": "7D46F9E074D3630F52CCA1EE8DE6840D8EDF18700901348540C2690B79D7FD9D",
         "PublisherCertificateThumbprint": "4028CAD637509D4744B17EC5B42AED8D7A31E6AF",
         "WindowTitle": "校验UK密码",
         "WindowClass": "#32770",

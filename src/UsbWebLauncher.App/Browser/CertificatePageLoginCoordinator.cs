@@ -2,8 +2,12 @@ using UsbWebLauncher.Core.Authentication;
 
 namespace UsbWebLauncher.App.Browser;
 
-public enum CertificateLoginPageState { WaitingForPage, Ready, Unsupported, ManualObservation }
-public enum CertificateLoginResult { Submitted, Unsupported, Failed }
+public enum CertificateLoginPageState { WaitingForPage, Ready, Unsupported, ManualObservation, ManualLogin }
+public enum CertificateLoginResult
+{
+    Submitted, Unsupported, Failed,
+    InputNotReady, SendFailed, AcceptanceTimeout, TargetChanged, SubmissionUnknown
+}
 
 public interface ICertificateLoginPage
 {
@@ -95,6 +99,11 @@ public sealed class CertificatePageLoginCoordinator : IAsyncDisposable
                 var state = await _page.InspectAsync(readiness.Token);
                 _sessionToken.ThrowIfCancellationRequested();
                 readiness.Token.ThrowIfCancellationRequested();
+                if (state == CertificateLoginPageState.ManualLogin)
+                {
+                    Publish(attempt, "请在邮储网页手工输入登录密码并点击登录。");
+                    return;
+                }
                 if (state == CertificateLoginPageState.ManualObservation)
                 {
                     Publish(attempt, "邮储手动输入诊断已启用，网页自动填写和自动登录已暂停。");
@@ -129,6 +138,11 @@ public sealed class CertificatePageLoginCoordinator : IAsyncDisposable
             {
                 CertificateLoginResult.Submitted => "已填写登录密码并提交登录，请查看页面结果。",
                 CertificateLoginResult.Unsupported => "当前登录控件不支持自动填写，请手动登录。",
+                CertificateLoginResult.InputNotReady => "安全输入控件尚未就绪，自动登录已停止；请手动处理。",
+                CertificateLoginResult.SendFailed => "密码输入未完成，未点击登录；请手动处理，不会自动补填。",
+                CertificateLoginResult.AcceptanceTimeout => "安全控件未确认收到完整密码，已停止自动登录；未点击登录，请手动处理。",
+                CertificateLoginResult.TargetChanged => "登录页面或焦点已变化，自动登录已停止；请查看页面并手动处理。",
+                CertificateLoginResult.SubmissionUnknown => "登录提交结果不确定，请先查看银行页面；不会再次填写或点击登录。",
                 _ => "自动登录未完成，请查看页面并手动处理；不会重复提交。"
             });
         }

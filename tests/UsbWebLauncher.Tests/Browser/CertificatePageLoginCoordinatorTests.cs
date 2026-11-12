@@ -6,6 +6,49 @@ namespace UsbWebLauncher.Tests.Browser;
 public sealed class CertificatePageLoginCoordinatorTests
 {
     [Fact]
+    public async Task ManualLoginDoesNotReadPinOrSubmitAcrossNotificationsAndNewAttempts()
+    {
+        var store = new PinStore();
+        var page = new Page { Inspect = _ => Task.FromResult(CertificateLoginPageState.ManualLogin) };
+        await using var coordinator = Create(store, page);
+        for (var cycle = 0; cycle < 2; cycle++)
+        {
+            coordinator.BeginAttempt();
+            await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => coordinator.ObserveAsync()));
+            Assert.Equal("请在邮储网页手工输入登录密码并点击登录。", coordinator.Message);
+            coordinator.Cancel();
+        }
+        Assert.Equal(2, page.Inspections);
+        Assert.Equal(0, store.ReadCount);
+        Assert.Equal(0, page.Submissions);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelledManualHandoffDoesNotPublishLateMessage(bool revokeSession)
+    {
+        using var session = new CancellationTokenSource();
+        var entered = Signal();
+        var release = new TaskCompletionSource<CertificateLoginPageState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = new PinStore();
+        var page = new Page { Inspect = _ => { entered.TrySetResult(); return release.Task; } };
+        await using var coordinator = new CertificatePageLoginCoordinator(store, "configured-target", page,
+            sessionToken: session.Token);
+        coordinator.BeginAttempt();
+        var work = coordinator.ObserveAsync();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        if (revokeSession) await session.CancelAsync();
+        else coordinator.Cancel();
+        var message = coordinator.Message;
+        release.SetResult(CertificateLoginPageState.ManualLogin);
+        await work;
+        Assert.Equal(message, coordinator.Message);
+        Assert.Equal(0, store.ReadCount);
+        Assert.Equal(0, page.Submissions);
+    }
+
+    [Fact]
     public async Task ManualObservationDoesNotReadPinSubmitOrRetry()
     {
         var store = new PinStore();
@@ -153,6 +196,11 @@ public sealed class CertificatePageLoginCoordinatorTests
     [Theory]
     [InlineData(CertificateLoginResult.Failed)]
     [InlineData(CertificateLoginResult.Unsupported)]
+    [InlineData(CertificateLoginResult.InputNotReady)]
+    [InlineData(CertificateLoginResult.SendFailed)]
+    [InlineData(CertificateLoginResult.AcceptanceTimeout)]
+    [InlineData(CertificateLoginResult.TargetChanged)]
+    [InlineData(CertificateLoginResult.SubmissionUnknown)]
     public async Task NonSuccess_DoesNotRetry(CertificateLoginResult result)
     {
         var store = new PinStore();
@@ -164,6 +212,61 @@ public sealed class CertificatePageLoginCoordinatorTests
         Assert.Equal(1, page.Submissions);
         Assert.All(store.LastPin!.AsMemory().ToArray(), c => Assert.Equal('\0', c));
         Assert.DoesNotContain("已填写", coordinator.Message);
+    }
+
+    [Theory]
+    [InlineData(CertificateLoginResult.InputNotReady, "尚未就绪")]
+    [InlineData(CertificateLoginResult.SendFailed, "密码输入未完成")]
+    [InlineData(CertificateLoginResult.AcceptanceTimeout, "未确认收到完整密码")]
+    [InlineData(CertificateLoginResult.TargetChanged, "页面或焦点已变化")]
+    [InlineData(CertificateLoginResult.SubmissionUnknown, "提交结果不确定")]
+    public async Task PsbcFailureMessageExplainsStageWithoutClaimingSuccess(
+        CertificateLoginResult result, string expected)
+    {
+        var store = new PinStore();
+        var page = new Page { Submit = _ => Task.FromResult(result) };
+        await using var coordinator = Create(store, page);
+        coordinator.BeginAttempt();
+        await coordinator.ObserveAsync();
+        await coordinator.ObserveAsync();
+        Assert.Contains(expected, coordinator.Message);
+        Assert.DoesNotContain("登录成功", coordinator.Message);
+        Assert.DoesNotContain("test-only-pin", coordinator.Message);
+        Assert.Equal(1, store.ReadCount);
+        Assert.Equal(1, page.Submissions);
+        Assert.All(store.LastPin!.AsMemory().ToArray(), c => Assert.Equal('\0', c));
+    }
+
+    [Theory]
+    [InlineData(CertificateLoginResult.Submitted, "已填写登录密码并提交登录，请查看页面结果。")]
+    [InlineData(CertificateLoginResult.Unsupported, "当前登录控件不支持自动填写，请手动登录。")]
+    [InlineData(CertificateLoginResult.Failed, "自动登录未完成，请查看页面并手动处理；不会重复提交。")]
+    public async Task ExistingAdapterMessagesRemainUnchanged(CertificateLoginResult result, string expected)
+    {
+        await using var coordinator = Create(new PinStore(),
+            new Page { Submit = _ => Task.FromResult(result) });
+        coordinator.BeginAttempt();
+        await coordinator.ObserveAsync();
+        Assert.Equal(expected, coordinator.Message);
+    }
+
+    [Fact]
+    public async Task PsbcUnknownSubmissionDoesNotBecomeReadinessTimeout()
+    {
+        var store = new PinStore();
+        var page = new Page { Submit = async token =>
+        {
+            var input = new CancelledSubmissionInput();
+            using var pin = ClientCertificatePin.CopyOf("Test123!".AsSpan());
+            return await PsbcPageLoginSubmission.RunAsync(input, pin, token, activationDelay: TimeSpan.Zero);
+        }};
+        await using var coordinator = Create(store, page);
+        coordinator.BeginAttempt();
+        await coordinator.ObserveAsync();
+        await coordinator.ObserveAsync();
+        Assert.Contains("提交结果不确定", coordinator.Message);
+        Assert.DoesNotContain("等待登录页面超时", coordinator.Message);
+        Assert.Equal(1, page.Submissions);
     }
 
     [Fact]
@@ -289,5 +392,17 @@ public sealed class CertificatePageLoginCoordinatorTests
             ReceivedExpectedPin = pin.AsMemory().Span.SequenceEqual("test-only-pin".AsSpan());
             return Submit(cancellationToken);
         }
+    }
+
+    private sealed class CancelledSubmissionInput : IPsbcPageLoginInput
+    {
+        private bool _sent;
+        public Task<bool> PrepareAsync(CancellationToken token) => Task.FromResult(true);
+        public Task<string?> CheckAsync(int length, CancellationToken token) =>
+            Task.FromResult<string?>(_sent ? "filled" : "empty");
+        public bool Send(ClientCertificatePin pin, CancellationToken token) => _sent = true;
+        public Task<string?> SubmitAsync(int length, CancellationToken token) =>
+            throw new OperationCanceledException();
+        public Task ReleaseAsync() => Task.CompletedTask;
     }
 }

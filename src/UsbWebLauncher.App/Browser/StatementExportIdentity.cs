@@ -21,6 +21,13 @@ public sealed class StatementExportIdentity
         Create(companyName, accountLast4, month, ExportDocumentKind.ElectronicReceipt);
 
     public static StatementExportIdentity Create(string companyName, string accountLast4, int month, ExportDocumentKind kind = ExportDocumentKind.Statement)
+        => CreateForBank(companyName, accountLast4, month, kind, "建行");
+
+    public static StatementExportIdentity CreatePsbc(string companyName, string accountLast4, int month)
+        => CreateForBank(companyName, accountLast4, month, ExportDocumentKind.Statement, "邮储");
+
+    private static StatementExportIdentity CreateForBank(
+        string companyName, string accountLast4, int month, ExportDocumentKind kind, string bank)
     {
         var documentSuffix = kind switch
         {
@@ -42,6 +49,6 @@ public sealed class StatementExportIdentity
 
         var safeCompany = new string(company.Select(character =>
             char.IsControl(character) || "<>:\"/\\|?*".Contains(character) ? '_' : character).ToArray());
-        return new StatementExportIdentity(company, accountLast4, $"{monthPrefix}{safeCompany}-建行{accountLast4}-{documentSuffix}", kind);
+        return new StatementExportIdentity(company, accountLast4, $"{monthPrefix}{safeCompany}-{bank}{accountLast4}-{documentSuffix}", kind);
     }
 }

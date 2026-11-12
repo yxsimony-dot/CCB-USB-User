@@ -9,6 +9,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Browser\CcbCertificateLogin.js" />
     <EmbeddedResource Include="Browser\PsbcCertificateLogin.js" />
+    <EmbeddedResource Include="Browser\PsbcExportNavigation.js" />
+    <EmbeddedResource Include="Browser\PsbcDetailQuery.js" />
     <EmbeddedResource Include="Browser\PsbcInputTrace.js" />
     <EmbeddedResource Include="Browser\CcbStatementExport.js" />
     <EmbeddedResource Include="Browser\CcbReceiptExport.js" />
