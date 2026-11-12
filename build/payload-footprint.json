@@ -7,13 +7,13 @@
   ],
   "baseline": {
     "fileCount": 285,
-    "unpackedBytes": 274890262
+    "unpackedBytes": 275053101
   },
   "maximum": {
     "fileCount": 285,
-    "unpackedBytes": 274893843
+    "unpackedBytes": 275056682
   },
-  "rationale": "The accepted 2026-11-04 conventional self-contained win-x64 payload keeps required runtime, WebView2, extension, profile, broker, installer, update code, lifecycle cleanup, and empty-statement screenshot support while removing unreachable embedded diagnostics and unsupported satellite resources. Empty-statement screenshot support increased UsbWebLauncher.App.dll by 10,240 bytes without changing the payload file set. Production two-row header detection and maximized empty-statement capture added 470 bytes to the measured two-digit release payload. Visible-only zero-result evidence detection, including hidden-template filtering and CSS-independent labeled headers, added 512 bytes without changing the payload file set. Responsive empty-statement header recognition, allowing hidden layout cells while requiring visible transaction columns, added 1,024 bytes without changing the payload file set. The committed Windows CRLF checkout contract adds 1,066 bytes compared with the mixed-line-ending development tree. A two-digit release sequence adds 1,021 bytes of measured assembly version metadata above the base-version payload. The pinned GitHub Actions windows-2022 toolchain produced another 554 bytes of generated binary metadata compared with the verified local clean build. The reviewed 2026-11-06 PSBC business-authentication payload adds one 1,199-byte bank-specific profile and 328,259 bytes across the App, Core, Windows, broker, broker policy, and product metadata, increasing the accepted bound by exactly 329,458 bytes while preserving the prior 3,581-byte toolchain allowance. The resulting accepted maximum is 274,893,843 bytes with 285 files. Any further growth requires an explicit reviewed update.",
+  "rationale": "The 2026-11-12 PSBC release retains the conventional self-contained win-x64 layout, required runtime, WebView2, extension, bank profiles, broker and installer, and the existing zh-Hans-only satellite policy. Compared with the measured 1.1.21 local installer payload (274,893,768 bytes), the normalized 1.1.36 payload adds exactly 159,333 bytes: App.dll 132,096; Core.dll 2,560; Windows.dll 12,288; broker executable 12,288; broker policy 51; PSBC profile 32; installer script 18. The changes include the accumulated PSBC login diagnostics/manual-login handling, ordered detail queries, empty-result captures and download-directory button. Text inputs now follow the committed CRLF checkout contract, including the PSBC profile. The file set remains exactly 285 files, with no new dependencies or diagnostic output in the payload. The measured baseline is 275,053,101 bytes; the existing 3,581-byte toolchain allowance is retained, giving a maximum of 275,056,682 bytes. Further growth requires an explicit reviewed update.",
   "reduction": {
     "unfilteredAppFileCount": 481,
     "acceptedAppFileCount": 277,
