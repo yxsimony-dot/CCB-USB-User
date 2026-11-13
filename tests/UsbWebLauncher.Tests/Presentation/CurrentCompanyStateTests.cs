@@ -101,4 +101,40 @@ public sealed class CurrentCompanyStateTests
         state.NavigationCompleted(false, documentRetained: true);
         Assert.Null(state.BeginRead());
     }
+
+    [Fact]
+    public void PreviewIdentityClearsOnNavigationAndRemovalAndRejectsLateResults()
+    {
+        var state = Ready();
+        var ticket = state.BeginRead()!.Value;
+        state.Apply(ticket, "ready", "Company", "0007");
+        Assert.Equal("Company", state.CompanyName);
+        Assert.Equal("0007", state.AccountLast4);
+        state.NavigationStarting();
+        state.Apply(ticket, "ready", "Previous", "0007");
+        Assert.Null(state.CompanyName);
+        Assert.Null(state.AccountLast4);
+        state.NavigationCompleted(true);
+        ticket = state.BeginRead()!.Value;
+        state.Apply(ticket, "ready", "New", "0012");
+        state.SetDevicePresent(false);
+        state.Apply(ticket, "ready", "New", "0012");
+        Assert.Null(state.CompanyName);
+        Assert.Null(state.AccountLast4);
+    }
+
+    [Theory]
+    [InlineData("ready", null)]
+    [InlineData("ready", "***7")]
+    [InlineData("waiting", "0007")]
+    [InlineData("ambiguous", "0007")]
+    [InlineData("unsupported", "0007")]
+    public void UnconfirmedAccountCannotKeepOldSuffix(string status, string? account)
+    {
+        var state = Ready();
+        var ticket = state.BeginRead()!.Value;
+        state.Apply(ticket, "ready", "Company", "0007");
+        state.Apply(ticket, status, "Company", account);
+        Assert.Null(state.AccountLast4);
+    }
 }

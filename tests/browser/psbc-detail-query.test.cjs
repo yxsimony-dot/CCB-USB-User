@@ -6,7 +6,7 @@ const { JSDOM } = require('jsdom');
 const script = fs.readFileSync(path.join(__dirname,
     '../../src/UsbWebLauncher.App/Browser/PsbcDetailQuery.js'), 'utf8');
 
-function page(accounts = ['test-B', 'test-A']) {
+function page(accounts = ['test-0002', 'test-0001']) {
     const dom = new JSDOM(`<div class="d2-theme-container-main"><section id="detail">
       <div class="account-xyy"><div class="el-select zh-searchinpNew"></div></div>
       <div class="el-form-item"><label class="el-form-item__label">币种：</label><div class="el-select currency"></div></div>
@@ -15,7 +15,15 @@ function page(accounts = ['test-B', 'test-A']) {
         <span>-</span><div class="el-form-item"><div class="el-date-editor"><input></div></div></form>
       </div></div>
       <div class="zh-btnarr"><button>重置</button><button id="query">查询</button></div>
-      <button id="download">下载全部</button>
+      <div class="downlownNew">
+        <div class="down-icon"><span>下载所选</span><ol class="printdiv"><li>PDF</li></ol></div>
+        <div class="down-icon"><span>下载全部</span><ol class="printdiv" style="display:none">
+          <li id="download">PDF</li><li>EXCEL</li></ol></div>
+      </div>
+      <div class="el-dialog__wrapper" hidden><div class="el-dialog sortdialog">
+        <span class="el-dialog__title">请选择下载顺序</span><span class="dialogfooter">
+          <button id="sort">按交易日期正序下载</button><button>按交易日期倒序下载</button>
+        </span></div></div>
       <div class="nodata" hidden>查询范围内，无符合条件的记录，请更换查询条件</div></section></div>`,
     { url: 'https://corpebank.psbc.com/#/eBank/AccManage/AccQ/DetailedQ', runScripts: 'outside-only' });
     const w = dom.window, d = w.document;
@@ -89,14 +97,47 @@ function page(accounts = ['test-B', 'test-A']) {
             AcctNo: vm.AccountNo, BgnDate: vm.loadBgnDate, EndDate: vm.loadEndDate, Current: 1
         }).catch(() => {});
     };
-    d.querySelector('#download').onclick = () => log.push('download');
+    d.querySelector('#download').onclick = () => {
+        log.push('download');
+        vm.downLoadType = 4;
+        vm.dialogVisible = true;
+        d.querySelector('.el-dialog__wrapper').hidden = false;
+    };
+    d.querySelector('#sort').onclick = () => {
+        log.push('sort');
+        vm.orderBy = '1';
+        vm.dialogVisible = false;
+        d.querySelector('.el-dialog__wrapper').hidden = true;
+    };
     const run = w.eval(`(${script})`);
     const call = (operation, extra = {}) => run({ operation, runId: 'run', startDate: '20261001',
         endDate: '20261031', accountIndex: 0, expiresAt: Date.now() + 3000, ...extra });
-    const complete = () => {
-        vm.tableData1 = [];
+    const complete = async () => {
+        vm.tableData1 = [{ synthetic: true }];
+        vm.Total = 1;
+        vm.flag = 1;
         vm.clickSearchBtn = true;
         vm.downAccountNo = vm.AccountNo;
+        pending.at(-1).resolve({ _RejCode: '00000000', Total: 1, List: vm.tableData1 });
+        await Promise.resolve();
+    };
+    const blobUri = 'blob:https://corpebank.psbc.com/12345678-1234-1234-1234-123456789abc';
+    const anchor = (uri = blobUri, filename = `明细查询_${vm.loadBgnDate}-${vm.loadEndDate}_共${vm.Total}笔.pdf`) => {
+        const a = d.createElement('a');
+        a.href = uri;
+        a.download = filename;
+        a.onclick = event => event.preventDefault();
+        d.body.append(a);
+        a.click();
+        a.remove();
+    };
+    const save = (index = 0) => {
+        const extra = { accountIndex: index };
+        assert.equal(call('download-pdf', extra).status, 'waiting');
+        assert.equal(call('download-pdf', extra).status, 'pdf-started');
+        anchor();
+        assert.equal(call('validate-pdf-download', { ...extra, downloadUri: blobUri }).status, 'pdf-verified');
+        assert.equal(call('pdf-saved', extra).status, 'query-complete');
     };
     const submit = async (index = 0, extra = {}) => {
         let reply;
@@ -107,7 +148,7 @@ function page(accounts = ['test-B', 'test-A']) {
         }
         return reply;
     };
-    return { w, d, vm, select, dates, pickers, log, call, complete, submit, pending };
+    return { w, d, vm, select, dates, pickers, log, call, complete, submit, pending, anchor, blobUri, save };
 }
 
 async function emptyPage(response = { _RejCode: 'Y1400199DC000007' }) {
@@ -122,6 +163,30 @@ async function emptyPage(response = { _RejCode: 'Y1400199DC000007' }) {
     p.d.querySelector('.nodata').hidden = false;
     return p;
 }
+
+test('receipt queue records only verified saved PDFs, never empty screenshots', async () => {
+    const p = page();
+    p.call('prepare');
+    await p.submit();
+    await p.complete();
+    p.call('query-account');
+    const state = p.d.__usbWebLauncherPsbcDetailQueryV1;
+    assert.equal(state.savedAccounts.length, 0);
+    p.save();
+    assert.equal(state.savedAccounts.length, 1);
+    assert.equal(state.savedAccounts[0].account, 'test-0002');
+    p.call('pdf-saved');
+    assert.equal(state.savedAccounts.length, 1);
+    await p.submit(1);
+    p.pending[1].resolve({ _RejCode: 'Y1400199DC000007' });
+    await Promise.resolve();
+    p.vm.flag = 0;
+    p.vm.clickSearchBtn = true;
+    p.d.querySelector('.nodata').hidden = false;
+    assert.equal(p.call('empty-saved', { accountIndex: 1 }).status, 'query-complete');
+    assert.equal(state.savedAccounts.length, 1);
+    assert.equal(state.next, 2);
+});
 
 function screenshotGeometry(p) {
     const elements = [p.select.$el || p.d.querySelector('.zh-searchinpNew'), p.dates.$el,
@@ -283,7 +348,7 @@ test('unrelated posts preserve their original promise and do not prove empty res
     assert.equal(p.call('query-account').status, 'waiting');
 });
 
-test('queries every account in displayed order once, waits for fresh results, and never downloads', async () => {
+test('queries every account in displayed order once and waits for PDF save before advancing', async () => {
     const p = page();
     assert.deepEqual(JSON.parse(JSON.stringify(p.call('prepare'))), { status: 'accounts-ready', accountCount: 2 });
     assert.equal((await p.submit()).status, 'waiting');
@@ -291,26 +356,29 @@ test('queries every account in displayed order once, waits for fresh results, an
     assert.equal(p.vm.form.CurrCode, '156');
     for (let i = 0; i < 3; i++) assert.equal(p.call('query-account').status, 'waiting');
     assert.equal(p.call('query-account', { accountIndex: 1 }).status, 'failed');
-    p.complete();
-    assert.equal(p.call('query-account').status, 'query-complete');
+    await p.complete();
+    assert.equal(p.call('query-account').status, 'query-data');
+    assert.equal(p.call('query-account', { accountIndex: 1 }).status, 'failed');
+    p.save();
     assert.equal(p.call('query-account').status, 'query-complete');
     await p.submit(1);
-    p.complete();
-    assert.equal(p.call('query-account', { accountIndex: 1 }).status, 'query-complete');
-    assert.deepEqual(p.log.filter(x => x.startsWith('query:')), ['query:test-B', 'query:test-A']);
-    assert.ok(!p.log.includes('download'));
+    await p.complete();
+    assert.equal(p.call('query-account', { accountIndex: 1 }).status, 'query-data');
+    p.save(1);
+    assert.deepEqual(p.log.filter(x => x.startsWith('query:')), ['query:test-0002', 'query:test-0001']);
+    assert.equal(p.log.filter(x => x === 'download').length, 2);
     assert.equal(p.call('dispose').status, 'disposed');
     assert.equal(p.d.__usbWebLauncherPsbcDetailQueryV1, undefined);
 });
 
 test('single already-selected account still initializes it and submits only once', async () => {
-    const p = page(['only']);
+    const p = page(['only-0001']);
     p.call('prepare');
     await p.submit();
-    p.complete();
-    assert.equal(p.call('query-account').status, 'query-complete');
+    await p.complete();
+    assert.equal(p.call('query-account').status, 'query-data');
     assert.equal(p.log.filter(x => x === 'load-account').length, 1);
-    assert.equal(p.log.filter(x => x === 'query:only').length, 1);
+    assert.equal(p.log.filter(x => x === 'query:only-0001').length, 1);
 });
 
 test('empty loaded list differs from list still loading', () => {
@@ -352,8 +420,8 @@ test('shared DOM roots pointing at inner form/input components still query succe
     attachInnerComponents(p);
     assert.equal(p.call('prepare').status, 'accounts-ready');
     await p.submit();
-    p.complete();
-    assert.equal(p.call('query-account').status, 'query-complete');
+    await p.complete();
+    assert.equal(p.call('query-account').status, 'query-data');
     assert.deepEqual(p.vm.form.time, ['20261001', '20261031']);
 });
 
@@ -366,9 +434,9 @@ test('child rerenders may replace DOM owners without replacing the actual date c
         attachInnerComponents(p);
     };
     await p.submit();
-    p.complete();
-    assert.equal(p.call('query-account').status, 'query-complete');
-    assert.equal(p.log.filter(x => x === 'query:test-B').length, 1);
+    await p.complete();
+    assert.equal(p.call('query-account').status, 'query-data');
+    assert.equal(p.log.filter(x => x === 'query:test-0002').length, 1);
 });
 
 test('a similarly named ancestor must own the exact date DOM root', () => {
@@ -456,7 +524,7 @@ test('waits for asynchronous start-date calculation before setting end date or q
     await Promise.resolve();
     await p.submit();
     assert.deepEqual(p.vm.form.time, ['20261001', '20261031']);
-    assert.ok(p.log.includes('query:test-B'));
+    assert.ok(p.log.includes('query:test-0002'));
     assert.equal(p.log.filter(x => x === 'date-change:1').length, 1);
 });
 
@@ -476,7 +544,7 @@ test('February query replaces the end date clamped by the bank start-date handle
     await p.submit(0, dates);
     assert.deepEqual(p.vm.form.time, ['20260201', '20260228']);
     assert.equal(p.dates.form.endTime, '2026-02-28');
-    assert.ok(p.log.includes('query:test-B'));
+    assert.ok(p.log.includes('query:test-0002'));
 });
 
 test('replaced date component or non-async handler stops before querying', async () => {
@@ -532,7 +600,7 @@ test('waits for account change promise before editing dates', async () => {
     resolve();
     await Promise.resolve();
     await p.submit();
-    assert.ok(p.log.includes('query:test-B'));
+    assert.ok(p.log.includes('query:test-0002'));
 });
 
 test('failed account loading does not query', async () => {
@@ -559,7 +627,7 @@ for (const [startDate, endDate] of [
     assert.equal(p.call('prepare', dates).status, 'accounts-ready');
     await p.submit(0, dates);
     assert.deepEqual(p.vm.form.time, [startDate, endDate]);
-    assert.ok(p.log.includes('query:test-B'));
+    assert.ok(p.log.includes('query:test-0002'));
 });
 
 test('rejected dates or ignored date model updates cannot query', async () => {
@@ -595,7 +663,7 @@ test('stale rows and no-data flags are not successful completion', async () => {
     const p = page();
     p.vm.tableData1 = [{ synthetic: true }];
     p.vm.clickSearchBtn = true;
-    p.vm.downAccountNo = 'test-B';
+    p.vm.downAccountNo = 'test-0002';
     p.call('prepare');
     await p.submit();
     p.vm.flag = 0;
@@ -607,7 +675,7 @@ test('loading masks prevent completion; visible bank error stops it', async () =
     const p = page();
     p.call('prepare');
     await p.submit();
-    p.complete();
+    await p.complete();
     const mask = p.d.createElement('div');
     mask.className = 'el-loading-mask';
     p.d.body.append(mask);
@@ -620,7 +688,7 @@ test('result account/date mismatch cannot complete', async () => {
     const p = page();
     p.call('prepare');
     await p.submit();
-    p.complete();
+    await p.complete();
     p.vm.downAccountNo = 'other';
     assert.equal(p.call('query-account').status, 'failed');
 });
@@ -653,8 +721,121 @@ test('dispose while account loading prevents any subsequent automation', async (
 test('replies never include account identifiers or transaction content', async () => {
     const p = page();
     const responses = [p.call('prepare'), await p.submit()];
-    p.complete();
+    await p.complete();
     responses.push(p.call('query-account'));
     assert.ok(!JSON.stringify(responses).includes('test-'));
-    assert.ok(responses.every(x => Object.keys(x).sort().join() === 'accountCount,status'));
+    assert.ok(responses.every(x => Object.keys(x).every(key =>
+        ['status', 'accountCount', 'companyName', 'accountLast4'].includes(key))));
+});
+
+test('only the top all-PDF menu and ascending sort are clicked once', async () => {
+    const p = page();
+    p.call('prepare');
+    await p.submit();
+    await p.complete();
+    assert.equal(p.call('query-account').status, 'query-data');
+    assert.equal(p.call('download-pdf').status, 'waiting');
+    assert.equal(p.call('download-pdf').status, 'pdf-started');
+    assert.equal(p.call('download-pdf').status, 'pdf-started');
+    assert.equal(p.call('pdf-saved').status, 'failed');
+    p.anchor();
+    assert.equal(p.call('validate-pdf-download', { downloadUri: p.blobUri }).status, 'pdf-verified');
+    assert.equal(p.call('pdf-saved').status, 'query-complete');
+    assert.equal(p.log.filter(x => x === 'download').length, 1);
+    assert.equal(p.log.filter(x => x === 'sort').length, 1);
+    assert.equal(p.d.__usbWebLauncherPsbcDetailQueryV1.downloadObserver, null);
+});
+
+test('automatic download permission requires an owned anchor and does not acknowledge saving', async () => {
+    const p = page();
+    p.call('prepare');
+    await p.submit();
+    await p.complete();
+    p.call('query-account');
+    assert.equal(p.call('validate-pdf-permission').status, 'failed');
+    p.call('download-pdf');
+    p.call('download-pdf');
+    assert.equal(p.call('validate-pdf-permission').status, 'failed');
+    p.anchor();
+    assert.equal(p.call('validate-pdf-permission').status, 'pdf-permission-ready');
+    assert.equal(p.call('pdf-saved').status, 'failed');
+    p.vm.form.CurrCode = '840';
+    assert.equal(p.call('validate-pdf-permission').status, 'failed');
+});
+
+test('fresh rows without a successful bound response cannot trigger PDF download', async () => {
+    const p = page();
+    p.call('prepare');
+    await p.submit();
+    p.vm.tableData1 = [{}];
+    p.vm.Total = 1;
+    p.vm.flag = 1;
+    p.vm.clickSearchBtn = true;
+    p.vm.downAccountNo = p.vm.AccountNo;
+    assert.equal(p.call('query-account').status, 'waiting');
+    assert.equal(p.call('download-pdf').status, 'failed');
+    assert.ok(!p.log.includes('download'));
+});
+
+test('ambiguous menus, foreign dialogs and bank row limits stop without a download', async () => {
+    for (const [mutate, status] of [
+        [p => p.d.querySelector('.downlownNew').append(p.d.querySelector('#download').closest('.down-icon').cloneNode(true)),
+            'pdf-menu-unavailable'],
+        [p => { p.d.querySelector('.el-dialog__wrapper').hidden = false; }, 'bank-error'],
+        [p => { p.vm.Total = p.d.__usbWebLauncherPsbcDetailQueryV1.responseTotal = 1001; }, 'pdf-limit']
+    ]) {
+        const p = page();
+        p.call('prepare');
+        await p.submit();
+        await p.complete();
+        mutate(p);
+        const first = p.call('query-account');
+        assert.equal(first.status === 'query-data' ? p.call('download-pdf').status : first.status, status);
+        assert.ok(!p.log.includes('download'));
+    }
+});
+
+test('wrong blob origin, filename, duplicate anchor or changed result cannot be saved', async () => {
+    for (const mutate of [
+        p => p.anchor('blob:https://example.com/12345678-1234-1234-1234-123456789abc'),
+        p => p.anchor(p.blobUri, 'other.pdf'),
+        p => { p.anchor(); p.anchor(); },
+        p => { p.anchor(); p.vm.AccountNo = 'other'; },
+        p => { p.anchor(); p.vm.info.AcName = 'Other company'; },
+        p => { p.anchor(); p.vm.form.CurrCode = '840'; },
+        p => { p.anchor(); p.vm.tableData1 = [{}]; },
+        p => { p.anchor(); p.vm.form.PaymentUse = 'changed'; },
+        p => { p.anchor(); p.vm.downLoadType = 3; },
+        p => { p.anchor(); p.vm.orderBy = '0'; }
+    ]) {
+        const p = page();
+        p.call('prepare');
+        await p.submit();
+        await p.complete();
+        p.call('query-account');
+        p.call('download-pdf');
+        p.call('download-pdf');
+        mutate(p);
+        assert.notEqual(p.call('validate-pdf-permission').status, 'pdf-permission-ready');
+        assert.notEqual(p.call('validate-pdf-download', { downloadUri: p.blobUri }).status, 'pdf-verified');
+        assert.notEqual(p.call('pdf-saved').status, 'query-complete');
+        assert.equal(p.call('query-account', { accountIndex: 1 }).status, 'failed');
+    }
+});
+
+test('unrelated URI is not verified and disposal removes the anchor observer', async () => {
+    const p = page();
+    p.call('prepare');
+    await p.submit();
+    await p.complete();
+    p.call('query-account');
+    p.call('download-pdf');
+    p.call('download-pdf');
+    p.anchor();
+    assert.equal(p.call('validate-pdf-download', { downloadUri: p.blobUri + 'other' }).status, 'failed');
+    const state = p.d.__usbWebLauncherPsbcDetailQueryV1;
+    p.call('dispose');
+    assert.equal(state.downloadObserver, null);
+    p.anchor();
+    assert.equal(state.downloadFailed, undefined);
 });

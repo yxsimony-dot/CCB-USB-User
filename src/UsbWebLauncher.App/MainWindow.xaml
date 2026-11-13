@@ -191,6 +191,23 @@
                                                Foreground="#2F80ED" />
                                 </Button>
                             </Grid>
+                            <Grid Margin="0,4,0,0" HorizontalAlignment="Left">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="StatementFileNameText" Text="{Binding StatementFileNameText}" VerticalAlignment="Center"
+                                           TextWrapping="Wrap" Foreground="#637083" FontSize="12"
+                                           ToolTip="{Binding StatementFileName}"
+                                           AutomationProperties.Name="对账 PDF 文件名" />
+                                <Button x:Name="CopyStatementFileNameButton" Grid.Column="1" Width="32" Height="28" Margin="10,0,0,0"
+                                        VerticalAlignment="Center" IsEnabled="{Binding CanCopyStatementFileName}"
+                                        Click="OnCopyStatementFileNameClicked"
+                                        ToolTip="复制对账 PDF 文件名" AutomationProperties.Name="复制对账 PDF 文件名">
+                                    <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8C8;" FontSize="16"
+                                               Foreground="#2F80ED" />
+                                </Button>
+                            </Grid>
                             <TextBlock Margin="0,4,0,0" Text="{Binding CurrentPinText}"
                                        TextWrapping="Wrap" Foreground="#637083" FontSize="12" />
                             <TextBlock Margin="0,12,0,0" Text="{Binding NativePromptBrokerStatusText}"

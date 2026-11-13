@@ -24,7 +24,7 @@ internal sealed class WpfReceiptDownload : IStatementExportDownload
 
     public WpfReceiptDownload(CoreWebView2 parent, string origin, string runId, StatementExportIdentity identity,
         string directory, Func<string, CancellationToken, Task<bool>> verifyPrintSource)
-        : this(new WebViewSource(parent), origin, runId, identity, directory, verifyPrintSource) { }
+        : this(new WebViewDownloadSource(parent), origin, runId, identity, directory, verifyPrintSource) { }
 
     internal WpfReceiptDownload(IReceiptDownloadSource source, string origin, string runId, StatementExportIdentity identity,
         string directory, Func<string, CancellationToken, Task<bool>> verifyPrintSource, TimeSpan? timeout = null)
@@ -166,49 +166,4 @@ internal sealed class WpfReceiptDownload : IStatementExportDownload
         _lifetime.Dispose();
     }
 
-    private sealed class WebViewSource : IReceiptDownloadSource
-    {
-        private readonly CoreWebView2 _parent;
-        private EventHandler<IReceiptDownloadStarting>? _starting;
-        public WebViewSource(CoreWebView2 parent) => _parent = parent;
-        public event EventHandler<IReceiptDownloadStarting>? DownloadStarting
-        {
-            add { if (_starting is null) _parent.DownloadStarting += OnStarting; _starting += value; }
-            remove { _starting -= value; if (_starting is null) _parent.DownloadStarting -= OnStarting; }
-        }
-        private void OnStarting(object? sender, CoreWebView2DownloadStartingEventArgs args)
-        {
-            if (ReferenceEquals(sender, _parent)) _starting?.Invoke(this, new WebViewStarting(args));
-        }
-        public void Dispose() { _parent.DownloadStarting -= OnStarting; _starting = null; }
-    }
-
-    private sealed class WebViewStarting(CoreWebView2DownloadStartingEventArgs args) : IReceiptDownloadStarting
-    {
-        public IReceiptDownloadOperation Operation { get; } = new WebViewOperation(args.DownloadOperation);
-        public string ResultFilePath { get => args.ResultFilePath; set => args.ResultFilePath = value; }
-        public bool Handled { get => args.Handled; set => args.Handled = value; }
-        public bool Cancel { get => args.Cancel; set => args.Cancel = value; }
-        public Action GetCompleteDeferral() => args.GetDeferral().Complete;
-    }
-
-    private sealed class WebViewOperation(CoreWebView2DownloadOperation operation) : IReceiptDownloadOperation
-    {
-        private EventHandler? _changed;
-        public string Uri => operation.Uri;
-        public string MimeType => operation.MimeType;
-        public ReceiptDownloadState State => operation.State switch
-        {
-            CoreWebView2DownloadState.InProgress => ReceiptDownloadState.InProgress,
-            CoreWebView2DownloadState.Completed => ReceiptDownloadState.Completed,
-            _ => ReceiptDownloadState.Interrupted
-        };
-        public event EventHandler? StateChanged
-        {
-            add { if (_changed is null) operation.StateChanged += OnChanged; _changed += value; }
-            remove { _changed -= value; if (_changed is null) operation.StateChanged -= OnChanged; }
-        }
-        private void OnChanged(object? sender, object args) => _changed?.Invoke(this, EventArgs.Empty);
-        public void Cancel() => operation.Cancel();
-    }
 }

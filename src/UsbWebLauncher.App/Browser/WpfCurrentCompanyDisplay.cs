@@ -4,13 +4,15 @@ using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using UsbWebLauncher.App.Presentation;
+using UsbWebLauncher.App.Configuration;
 
 namespace UsbWebLauncher.App.Browser;
 
 internal sealed class WpfCurrentCompanyDisplay : IDisposable
 {
     private readonly WebView2 browser;
-    private readonly Action<string> publish;
+    private readonly Action<string, string?, string?> publish;
+    private readonly BankFlowKind bank;
     private readonly CurrentCompanyState state = new();
     private readonly DispatcherTimer timer;
     private readonly CancellationTokenSource lifetime = new();
@@ -19,33 +21,38 @@ internal sealed class WpfCurrentCompanyDisplay : IDisposable
     private bool disposed;
     private ulong navigationId;
 
-    public WpfCurrentCompanyDisplay(WebView2 browser, Action<string> publish)
+    public WpfCurrentCompanyDisplay(WebView2 browser, BankFlowKind bank,
+        Action<string, string?, string?> publish)
     {
         this.browser = browser;
         this.publish = publish;
+        this.bank = bank;
         using var stream = typeof(WpfCurrentCompanyDisplay).Assembly.GetManifestResourceStream(
-            "UsbWebLauncher.App.Browser.CcbCurrentCompany.js") ?? throw new InvalidOperationException();
+            "UsbWebLauncher.App.Browser." + (bank == BankFlowKind.PostalSavingsBank
+                ? "PsbcCurrentCompany.js" : "CcbCurrentCompany.js")) ?? throw new InvalidOperationException();
         using var reader = new StreamReader(stream);
         script = reader.ReadToEnd();
         browser.NavigationStarting += OnNavigationStarting;
         browser.NavigationCompleted += OnNavigationCompleted;
         timer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background,
             OnTick, browser.Dispatcher);
-        publish(state.Text);
+        Publish();
     }
+
+    private void Publish() => publish(state.Text, state.CompanyName, state.AccountLast4);
 
     public void SetDevicePresent(bool present)
     {
         if (disposed) return;
         state.SetDevicePresent(present);
-        publish(state.Text);
+        Publish();
     }
 
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
     {
         navigationId = args.NavigationId;
         state.NavigationStarting();
-        publish(state.Text);
+        Publish();
     }
 
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
@@ -72,10 +79,14 @@ internal sealed class WpfCurrentCompanyDisplay : IDisposable
             if (!AllowedPage(source))
             {
                 state.Apply(ticket, "unsupported", null);
-                publish(state.Text);
+                Publish();
                 return;
             }
-            var request = JsonSerializer.Serialize(new { origin = new Uri(source).GetLeftPart(UriPartial.Authority) });
+            var request = JsonSerializer.Serialize(new
+            {
+                origin = new Uri(source).GetLeftPart(UriPartial.Authority),
+                includeAccountLast4 = true
+            });
             var json = await core.ExecuteScriptAsync("(" + script + ")(" + request + ")")
                 .WaitAsync(TimeSpan.FromSeconds(3), lifetime.Token);
             if (disposed || source != core.Source) return;
@@ -83,23 +94,25 @@ internal sealed class WpfCurrentCompanyDisplay : IDisposable
             string? Read(string name) => parsed.RootElement.ValueKind == JsonValueKind.Object &&
                 parsed.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
                     ? value.GetString() : null;
-            state.Apply(ticket, Read("status"), Read("companyName"));
-            publish(state.Text);
+            state.Apply(ticket, Read("status"), Read("companyName"), Read("accountLast4"));
+            Publish();
         }
         catch
         {
             if (!disposed)
             {
                 state.Apply(ticket, "waiting", null);
-                publish(state.Text);
+                Publish();
             }
         }
         finally { inspecting = false; }
     }
 
-    private static bool AllowedPage(string? source) => Uri.TryCreate(source, UriKind.Absolute, out var uri) &&
+    private bool AllowedPage(string? source) => Uri.TryCreate(source, UriKind.Absolute, out var uri) &&
         uri.Scheme == "https" && uri.Port == 443 && uri.UserInfo.Length == 0 &&
-        uri.Host is "b2b3.ccb.com" or "xc.b2b3.ccb.com" && uri.AbsolutePath.StartsWith("/NCCB/", StringComparison.Ordinal);
+        (bank == BankFlowKind.PostalSavingsBank
+            ? uri.Host == "corpebank.psbc.com" && uri.AbsolutePath == "/" && uri.Query.Length == 0
+            : uri.Host is "b2b3.ccb.com" or "xc.b2b3.ccb.com" && uri.AbsolutePath.StartsWith("/NCCB/", StringComparison.Ordinal));
 
     public void Dispose()
     {

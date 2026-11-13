@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using UsbWebLauncher.App.Configuration;
+using UsbWebLauncher.App.Browser;
 using UsbWebLauncher.Core.Authentication;
 using UsbWebLauncher.Core.Coordination;
 using UsbWebLauncher.Core.Devices;
@@ -52,6 +53,7 @@ public sealed class LauncherViewModel : INotifyPropertyChanged
 
             var previous = _selectedBankFlow;
             _selectedBankFlow = value;
+            UpdateStatementPreview(null, null);
             RaisePropertyChanged();
             BankFlowChangeRequested?.Invoke(this, new(previous, value));
         }
@@ -138,6 +140,7 @@ public sealed class LauncherViewModel : INotifyPropertyChanged
         _exportBusy = false;
         Volatile.Write(ref _exportCommandRunning, 0);
         _exportStatusText = string.Empty;
+        UpdateStatementPreview(null, null);
         UpdateCurrentCompany("启动业务并登录后显示");
         foreach (var property in new[] { nameof(Stage), nameof(AuthenticationStage), nameof(IsAuthenticationBusy),
             nameof(IsUsbPresent), nameof(IsBrowserVisible), nameof(IsExportBusy), nameof(ExportStatusText) })
@@ -190,6 +193,42 @@ public sealed class LauncherViewModel : INotifyPropertyChanged
     private string _exportStatusText = string.Empty;
     private string _currentPinText = "当前 PIN：未设置";
     private string _currentCompanyText = "启动业务并登录后显示";
+    private string? _statementCompanyName;
+    private string? _statementAccountLast4;
+    private string _statementFileName = string.Empty;
+
+    public string StatementFileName => _statementFileName;
+    public bool CanCopyStatementFileName => _statementFileName.Length > 0;
+    public string StatementFileNameText => CanCopyStatementFileName
+        ? "对账 PDF：" + _statementFileName : "对账 PDF：等待识别公司和账号";
+
+    public void UpdateStatementPreview(string? companyName, string? accountLast4)
+    {
+        _statementCompanyName = companyName;
+        _statementAccountLast4 = accountLast4;
+        RefreshStatementFileName();
+    }
+
+    private void RefreshStatementFileName()
+    {
+        var fileName = string.Empty;
+        if (_statementCompanyName is not null && _statementAccountLast4 is not null)
+        {
+            try
+            {
+                var identity = IsPostalSavingsBank
+                    ? StatementExportIdentity.CreatePsbc(_statementCompanyName, _statementAccountLast4, SelectedExportNumber)
+                    : StatementExportIdentity.Create(_statementCompanyName, _statementAccountLast4, SelectedExportNumber);
+                fileName = identity.FileStem + ".pdf";
+            }
+            catch (ArgumentException) { }
+        }
+        if (_statementFileName == fileName) return;
+        _statementFileName = fileName;
+        RaisePropertyChanged(nameof(StatementFileName));
+        RaisePropertyChanged(nameof(StatementFileNameText));
+        RaisePropertyChanged(nameof(CanCopyStatementFileName));
+    }
 
     private UsbKeyDetectionStatus? _usbKeyDetectionStatus;
     private bool _keyDetectionCompleted;
@@ -331,6 +370,7 @@ public sealed class LauncherViewModel : INotifyPropertyChanged
 
             _selectedExportNumber = value;
             RaisePropertyChanged();
+            RefreshStatementFileName();
         }
     }
 
@@ -600,6 +640,7 @@ public sealed class LauncherViewModel : INotifyPropertyChanged
         _exportStatusText = string.Empty;
         _currentPinText = "当前 PIN：未设置";
         _currentCompanyText = "启动业务并登录后显示";
+        UpdateStatementPreview(null, null);
         PublishBankFlowState();
     }
 

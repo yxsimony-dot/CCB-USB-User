@@ -54,6 +54,20 @@ public partial class MainWindow : Window
     private void RefreshDownloadDirectory() => DownloadDirectoryText.Text =
         DownloadSettings.LoadError ?? "下载目录：" + DownloadSettings.DirectoryPath;
 
+    private void OnCopyStatementFileNameClicked(object sender, RoutedEventArgs e)
+    {
+        if (!ViewModel.CanCopyStatementFileName) return;
+        try
+        {
+            Clipboard.SetDataObject(ViewModel.StatementFileName, true);
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            MessageBox.Show(this, "剪贴板暂时不可用，请稍后重试。",
+                "复制文件名", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void OnOpenDownloadDirectoryClicked(object sender, RoutedEventArgs e)
     {
         var directory = DownloadSettings.DirectoryPath;

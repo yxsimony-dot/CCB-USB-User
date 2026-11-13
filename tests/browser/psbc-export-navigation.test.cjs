@@ -48,6 +48,25 @@ function openHome(p) {
     assert.equal(p.call('ensure-home'), 'home-ready');
 }
 
+test('receipt navigation uses exact electronic receipt group and entry', () => {
+    const p = page(detailsRoute);
+    const group = p.d.createElement('div');
+    group.innerHTML = '<div class="ui-submenu-item ui-submenu-up"><span>电子回单</span></div>' +
+        '<div class="ui-submenu-item" id="receipts"><span>电子回单打印</span></div>' +
+        '<div class="ui-submenu-item"><span>电子回单校验</span></div>';
+    p.d.querySelector('.ui-submenu-list').append(group);
+    p.d.querySelector('#receipts').onclick = () => {
+        p.clicks.push('receipts');
+        p.w.location.hash = '#/eBank/AccManage/ElectReceipt/ERetOrderPrint';
+    };
+    openHome(p);
+    assert.equal(p.call('open-receipts'), 'waiting');
+    assert.equal(p.call('open-receipts'), 'waiting');
+    assert.equal(p.call('open-receipts'), 'receipts-ready');
+    assert.deepEqual(p.clicks, ['home', 'hover-accounts', 'receipts']);
+    assert.equal(p.call('open-details'), 'failed');
+});
+
 test('top home then account hover then exact detail menu; no query or download', () => {
     const p = page();
     assert.equal(p.call('ensure-home'), 'waiting');

@@ -7,6 +7,75 @@ public sealed class PsbcDetailQueryTests
     private static readonly StatementExportMonth Month = StatementExportMonth.Create(new(2026, 11, 12), 10);
 
     [Fact]
+    public async Task MixedAccountsSavePdfAndScreenshotBeforeAcknowledgingAndMovingOn()
+    {
+        var calls = new List<string>();
+        var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var query = new PsbcDetailQuery((request, _) =>
+        {
+            calls.Add($"{request.Operation}:{request.AccountIndex}");
+            return Task.FromResult(new PsbcDetailQueryReply(request.Operation switch
+            {
+                "prepare" => "accounts-ready",
+                "query-account" => request.AccountIndex == 0 ? "query-data" : "query-empty",
+                "pdf-saved" or "empty-saved" => "query-complete",
+                _ => "disposed"
+            }, 2, "测试公司", "0507"));
+        }, captureEmpty: (request, _, _) =>
+        {
+            calls.Add($"png:{request.AccountIndex}");
+            return Task.CompletedTask;
+        }, downloadPdf: (request, result, _) =>
+        {
+            Assert.Equal("测试公司", result.CompanyName);
+            Assert.Equal("0507", result.AccountLast4);
+            calls.Add($"pdf:{request.AccountIndex}");
+            return saved.Task;
+        });
+        var running = query.QueryAsync(Month, _ => { }, default);
+        Assert.Equal(["prepare:-1", "query-account:0", "pdf:0"], calls);
+        Assert.False(running.IsCompleted);
+        saved.SetResult();
+        Assert.Equal(2, await running);
+        Assert.Equal(["prepare:-1", "query-account:0", "pdf:0", "pdf-saved:0",
+            "query-account:1", "png:1", "empty-saved:1", "dispose:-1"], calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedOrCancelledPdfNeverAcknowledgesOrStartsNextAccount(bool cancel)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var calls = new List<PsbcDetailQueryRequest>();
+        var query = new PsbcDetailQuery((request, _) =>
+        {
+            calls.Add(request);
+            return Task.FromResult(new PsbcDetailQueryReply(
+                request.Operation == "prepare" ? "accounts-ready" : "query-data", 2, "测试", "0507"));
+        }, downloadPdf: (_, _, _) =>
+        {
+            if (cancel) { cancellation.Cancel(); return Task.FromCanceled(cancellation.Token); }
+            return Task.FromException(new IOException("synthetic download failure"));
+        });
+        if (cancel)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => query.QueryAsync(Month, _ => { }, cancellation.Token));
+        else
+            await Assert.ThrowsAsync<IOException>(() => query.QueryAsync(Month, _ => { }, default));
+        Assert.DoesNotContain(calls, x => x.AccountIndex == 1 || x.Operation == "pdf-saved");
+        Assert.Equal("dispose", calls[^1].Operation);
+    }
+
+    [Fact]
+    public async Task MissingPdfHandlerStopsInsteadOfSilentlySkippingAccount()
+    {
+        var query = new PsbcDetailQuery((request, _) => Task.FromResult(
+            new PsbcDetailQueryReply(request.Operation == "prepare" ? "accounts-ready" : "query-data", 1)));
+        var error = await Assert.ThrowsAsync<StatementExportException>(() => query.QueryAsync(Month, _ => { }, default));
+        Assert.Contains("PDF", error.Message);
+    }
+
+    [Fact]
     public async Task SavesEveryEmptyAccountBeforeAcknowledgementAndNextQuery()
     {
         var calls = new List<string>();
@@ -86,6 +155,7 @@ public sealed class PsbcDetailQueryTests
     [InlineData("date-rejected")]
     [InlineData("currency-required")]
     [InlineData("date-control-unavailable")]
+    [InlineData("pdf-limit")]
     public async Task FailureStopsBeforeNextAccount(string status)
     {
         var calls = new List<PsbcDetailQueryRequest>();

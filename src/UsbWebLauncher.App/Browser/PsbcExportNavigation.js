@@ -3,6 +3,7 @@
     const reply = status => ({ status });
     const homeRoute = '#/index';
     const detailsRoute = '#/eBank/AccManage/AccQ/DetailedQ';
+    const receiptsRoute = '#/eBank/AccManage/ElectReceipt/ERetOrderPrint';
     const normalize = text => (text || '').replace(/\s/g, '');
     const visible = element => {
         if (!element?.isConnected || !element.getClientRects().length) return false;
@@ -64,9 +65,14 @@
             state.homeReady = true;
             return reply('home-ready');
         }
-        if (request.operation !== 'open-details' || !state.homeReady) return reply('failed');
+        const receipts = request.operation === 'open-receipts';
+        if (!['open-details', 'open-receipts'].includes(request.operation) || !state.homeReady)
+            return reply('failed');
+        if (state.target && state.target !== request.operation) return reply('failed');
+        state.target = request.operation;
         if (state.detailsClicked)
-            return reply(location.hash === detailsRoute && contentReady() ? 'details-ready' : 'waiting');
+            return reply(location.hash === (receipts ? receiptsRoute : detailsRoute) && contentReady()
+                ? (receipts ? 'receipts-ready' : 'details-ready') : 'waiting');
         if (location.hash !== homeRoute) return reply('failed');
         const accounts = navItems('\u8d26\u6237\u7ba1\u7406');
         if (accounts.length > 1) return reply('ambiguous');
@@ -83,11 +89,12 @@
         const panels = Array.from(document.querySelectorAll('.ui-submenu-popover-new.visible')).filter(visible);
         if (panels.length > 1) return reply('ambiguous');
         if (!panels.length) return reply('waiting');
-        const groups = find(panels[0], '.ui-submenu-up', '\u8d26\u6237\u67e5\u8be2');
+        const groups = find(panels[0], '.ui-submenu-up',
+            receipts ? '\u7535\u5b50\u56de\u5355' : '\u8d26\u6237\u67e5\u8be2');
         if (groups.length > 1) return reply('ambiguous');
         if (!groups.length) return reply('waiting');
         const details = find(groups[0].parentElement, '.ui-submenu-item:not(.ui-submenu-up)',
-            '\u660e\u7ec6\u67e5\u8be2');
+            receipts ? '\u7535\u5b50\u56de\u5355\u6253\u5370' : '\u660e\u7ec6\u67e5\u8be2');
         if (details.length > 1) return reply('ambiguous');
         if (!details.length) return reply('waiting');
         if (!enabled(details[0])) return reply('failed');

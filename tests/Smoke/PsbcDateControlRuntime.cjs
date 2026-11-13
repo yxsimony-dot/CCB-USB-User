@@ -49,7 +49,8 @@ async function main() {
                 AccountNo: 'synthetic-0507', info: { AcNo: 'synthetic-0507', AcName: 'Synthetic Company' },
                 form: { AcNo: 'synthetic-0507', CurrCode: '156', QueryType: '1', dateType: '1', time: [] },
                 tableData1: [], fastDateInitHandled: true, damigFlagCd: '1', validate: true,
-                queryCount: 0, clickSearchBtn: false, downAccountNo: '', loadBgnDate: '', loadEndDate: '', flag: 0
+                queryCount: 0, clickSearchBtn: false, downAccountNo: '', loadBgnDate: '', loadEndDate: '', flag: 0,
+                Total: 0, dialogVisible: false, downLoadType: 0, orderBy: '', pdfClicks: 0, sortClicks: 0
             }),
             methods: {
                 async changeAccno() {},
@@ -64,10 +65,14 @@ async function main() {
                         if (!empty) {
                             this.downAccountNo = this.AccountNo;
                             this.tableData1 = [{}];
+                            this.Total = 1;
+                            this.flag = 1;
                         }
                         this.clickSearchBtn = true;
                     });
-                }
+                },
+                download() { this.pdfClicks++; this.downLoadType = 4; this.dialogVisible = true; },
+                sort() { this.sortClicks++; this.orderBy = '1'; this.dialogVisible = false; }
             },
             template: `<div class="d2-theme-container-main"><el-form :model="form">
                 <el-form-item class="account-xyy"><el-select class="zh-searchinpNew" v-model="AccountNo">
@@ -77,7 +82,13 @@ async function main() {
                   <date-control-range class="dataControl-xyy" @dateControlevent="datesChanged"></date-control-range>
                 </div></el-form-item>
                 <div class="zh-btnarr"><el-button @click="search">查询</el-button></div>
-                <div class="nodata" v-show="clickSearchBtn">查询范围内，无符合条件的记录，请更换查询条件</div>
+                <div class="downlownNew"><div class="down-icon"><span>下载全部</span>
+                  <ol class="printdiv" style="display:none"><li @click="download">PDF</li><li>EXCEL</li></ol>
+                </div></div>
+                <el-dialog title="请选择下载顺序" custom-class="sortdialog" :visible.sync="dialogVisible">
+                  <span class="dialogfooter"><el-button @click="sort">按交易日期正序下载</el-button></span>
+                </el-dialog>
+                <div class="nodata" v-show="clickSearchBtn && flag===0">查询范围内，无符合条件的记录，请更换查询条件</div>
               </el-form></div>`
         });
         const post = async () => empty ? { _RejCode: 'Y1400199DC000007' } : { _RejCode: '00000000', Total: 1 };
@@ -114,11 +125,29 @@ async function main() {
             if (result.status !== 'waiting') break;
         }
         console.log('Updated component owners:', describe());
-        assert.equal(result.status, empty ? 'query-empty' : 'query-complete');
+        assert.equal(result.status, empty ? 'query-empty' : 'query-data');
         if (empty) {
             assert.equal(result.accountLast4, '0507');
             assert.equal(result.companyName, 'Synthetic Company');
             assert.equal(run({ ...request, operation: 'empty-saved', accountIndex: 0 }).status, 'query-complete');
+        }
+        else {
+            assert.equal(run({ ...request, operation: 'download-pdf', accountIndex: 0 }).status, 'waiting');
+            await vm.$nextTick();
+            assert.equal(run({ ...request, operation: 'download-pdf', accountIndex: 0 }).status, 'pdf-started');
+            await vm.$nextTick();
+            const a = w.document.createElement('a');
+            a.href = 'blob:https://corpebank.psbc.com/12345678-1234-1234-1234-123456789abc';
+            a.download = '明细查询_20260201-20260228_共1笔.pdf';
+            a.onclick = event => event.preventDefault();
+            w.document.body.append(a);
+            a.click();
+            assert.equal(run({ ...request, operation: 'validate-pdf-download', accountIndex: 0,
+                downloadUri: a.href }).status, 'pdf-verified');
+            a.remove();
+            assert.equal(run({ ...request, operation: 'pdf-saved', accountIndex: 0 }).status, 'query-complete');
+            assert.equal(vm.pdfClicks, 1);
+            assert.equal(vm.sortClicks, 1);
         }
         assert.equal(vm.$axios.post, post);
         assert.equal(vm.queryCount, 1);

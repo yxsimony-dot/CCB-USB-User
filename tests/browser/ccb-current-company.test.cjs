@@ -176,3 +176,26 @@ test('never reads whole-page text, clicks, submits, fetches, or mutates DOM', t 
     assert.deepEqual(p.run(), { status: 'ready', companyName: company });
     assert.equal(p.doc.documentElement.outerHTML, before);
 });
+
+test('preview returns only last four digits when explicitly requested', t => {
+    const p = page(t);
+    const value = p.run({ origin, includeAccountLast4: true });
+    assert.deepEqual(value, { status: 'ready', companyName: company, accountLast4: '0007' });
+    assert.equal(JSON.stringify(value).includes(account), false);
+});
+
+test('preview waits for a unique account even when the company is the same', t => {
+    const p = page(t);
+    const frame = p.addFrame(home());
+    frame.contentDocument.querySelector('#ACCNO_ZHGS').textContent = '9876543210007';
+    assert.deepEqual(p.run({ origin, includeAccountLast4: true }), { status: 'ready', companyName: company });
+});
+
+test('preview prefers the confirmed result account over the homepage default', t => {
+    const p = page(t);
+    const frame = p.addFrame(result());
+    frame.contentDocument.querySelector('.acc').textContent = '9876543210012';
+    frame.contentDocument.querySelector('[name=checkedAccno]').value = '9876543210012';
+    assert.deepEqual(p.run({ origin, includeAccountLast4: true }),
+        { status: 'ready', companyName: company, accountLast4: '0012' });
+});

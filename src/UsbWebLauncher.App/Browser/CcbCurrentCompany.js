@@ -1,6 +1,6 @@
 (request) => {
     'use strict';
-    // Read-only identity probe. No exporter state, account data, or page text is returned.
+    // Read-only identity probe. Only an explicitly requested account suffix leaves the page.
     const reply = status => ({ status });
     try {
         if (!request || typeof request.origin !== 'string' || window !== window.top) return reply('unsupported');
@@ -52,6 +52,8 @@
         if (docs.some(doc => list(doc, 'input[type="password"],#LOG_PWD,#LOGIN_BOX_BTN').some(visible))) return reply('waiting');
         if (exhausted) return reply('ambiguous');
         const names = new Set();
+        const homeAccounts = new Set();
+        const resultAccounts = new Set();
         for (const doc of docs) {
             // These exact homepage fields were observed in the bank's cached template.
             for (const scope of list(doc, '.accInfoDiv .accDetailDiv .accInfo')) {
@@ -59,7 +61,10 @@
                 const account = one(scope, '#ACCNO_ZHGS.accNo');
                 if (!visible(name) || !visible(account) || !accountNumber(account.textContent)) continue;
                 const value = companyName(name.textContent);
-                if (value) names.add(value);
+                if (value) {
+                    names.add(value);
+                    homeAccounts.add(accountNumber(account.textContent));
+                }
             }
             // Result-page fallback requires the verified visible four-cell identity row
             // and agreement with both hidden identity fields in the same bank form.
@@ -77,13 +82,24 @@
                     if (cells[0].textContent.replace(/\s/g, '') !== '账号：' || cells[2].textContent.replace(/\s/g, '') !== '账户名称：') continue;
                     const name = companyName(cells[3].textContent);
                     const account = accountNumber(cells[1].textContent);
-                    if (name && account && name === companyName(hiddenName.value) && account === accountNumber(hiddenAccount.value)) candidates.push(name);
+                    if (name && account && name === companyName(hiddenName.value) && account === accountNumber(hiddenAccount.value)) candidates.push({ name, account });
                 }
-                if (candidates.length === 1) names.add(candidates[0]);
+                if (candidates.length === 1) {
+                    names.add(candidates[0].name);
+                    resultAccounts.add(candidates[0].account);
+                }
             }
         }
         if (names.size > 1) return reply('ambiguous');
-        if (names.size === 1) return { status: 'ready', companyName: names.values().next().value };
+        if (names.size === 1) {
+            const result = { status: 'ready', companyName: names.values().next().value };
+            const accounts = resultAccounts.size ? resultAccounts : homeAccounts;
+            if (request.includeAccountLast4 === true && accounts.size === 1) {
+                const account = accounts.values().next().value;
+                if (account.length >= 4) result.accountLast4 = account.slice(-4);
+            }
+            return result;
+        }
         return reply('waiting');
     } catch (_) {
         // DOM navigation races should clear the display and allow a later probe.

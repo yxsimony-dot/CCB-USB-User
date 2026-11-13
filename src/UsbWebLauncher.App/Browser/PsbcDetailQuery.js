@@ -13,6 +13,8 @@
     };
     const detach = () => {
         if (state?.axios && state.axios.post === state.observer) state.axios.post = state.originalPost;
+        if (state?.downloadObserver) document.removeEventListener('click', state.downloadObserver, true);
+        if (state) state.downloadObserver = null;
     };
     const visible = element => {
         if (!element?.isConnected || !element.getClientRects().length) return false;
@@ -55,7 +57,12 @@
             request.startDate > request.endDate) return reply('date-rejected');
         if (state && (state.start !== request.startDate || state.end !== request.endDate))
             return reply('failed');
-        if (all(document, '.el-message--error,.el-message-box__wrapper,.el-dialog__wrapper').length)
+        const dialogs = all(document, '.el-dialog__wrapper');
+        const ownSortDialog = element => state && ['pdf-menu', 'pdf-download'].includes(state.phase) &&
+            state.vm.$el.contains(element) && element.querySelector('.sortdialog') &&
+            element.querySelector('.el-dialog__title')?.textContent.trim() === '\u8bf7\u9009\u62e9\u4e0b\u8f7d\u987a\u5e8f';
+        if (all(document, '.el-message--error,.el-message-box__wrapper').length ||
+            dialogs.length > 1 || dialogs.some(element => !ownSortDialog(element)))
             return reply('bank-error');
         if (all(document, '.el-loading-mask').length) return reply('waiting');
 
@@ -124,10 +131,11 @@
                 !enabled(button) || !vm.form.CurrCode)
                 return reply('waiting');
             state = document[key] = { runId: request.runId, vm, select, dateControl, accounts,
-                start: request.startDate, end: request.endDate, next: 0, phase: 'select' };
+                start: request.startDate, end: request.endDate, next: 0, phase: 'select', savedAccounts: [] };
             return reply('accounts-ready');
         }
-        if (!['query-account', 'prepare-empty-screenshot', 'validate-empty-screenshot', 'empty-saved']
+        if (!['query-account', 'prepare-empty-screenshot', 'validate-empty-screenshot', 'empty-saved',
+            'download-pdf', 'validate-pdf-download', 'validate-pdf-permission', 'pdf-saved']
             .includes(request.operation) || !state || !Number.isInteger(request.accountIndex))
             return reply('failed');
         const index = request.accountIndex;
@@ -153,6 +161,10 @@
             state.response = null;
             state.identity = null;
             state.ticket = null;
+            state.pdfUri = null;
+            state.pdfVerified = false;
+            state.dataRows = null;
+            state.downloadFailed = false;
             return reply('query-complete');
         };
         const emitDate = (index, value) => {
@@ -239,6 +251,11 @@
         if (vm.form.QueryType !== '1' || vm.form.dateType !== '1' || !vm.form.CurrCode)
             return reply('failed');
         if (all(vm.$el, '.el-form-item__error').length) return reply('bank-error');
+        const filters = () => JSON.stringify([
+            vm.form.CurrCode, vm.form.QueryType, vm.form.dateType, vm.form.time,
+            vm.form.PayCollectDest, vm.form.PartnerAccName, vm.form.OpsAcctNo,
+            vm.form.Summary, vm.form.PaymentUse, vm.StartAmount, vm.EndAmount, vm.mustfill, vm.damigFlagCd
+        ]);
         if (state.phase === 'submit') {
             if (!enabled(button) || !vm.validate || !dateControl.form.validate) return reply('waiting');
             if (typeof vm.$axios?.post !== 'function') return reply('failed');
@@ -246,6 +263,7 @@
             state.previousResult = vm.tableData1;
             state.response = null;
             state.requestSeen = false;
+            state.queryFilters = filters();
             state.axios = vm.$axios;
             state.originalPost = state.axios.post;
             const active = state;
@@ -265,6 +283,7 @@
                     if (document[key] !== active || active.ticket !== ticket || active.response === 'error') return;
                     const code = result?._RejCode;
                     const total = result?.TotCount ?? result?.Total;
+                    active.responseTotal = Number(total);
                     const zero = (total === 0 || total === '0') &&
                         (result.List == null || (Array.isArray(result.List) && result.List.length === 0));
                     active.response = (typeof code === 'string' && code.includes('Y1400199DC000007')) ||
@@ -331,12 +350,85 @@
                 return { ...reply('query-empty'), ...state.identity };
             }
             if (request.operation !== 'query-account') return reply('failed');
-            // Only a successful response replaces tableData1, including an empty result.
-            // Old rows and the "no data" message also survive errors, so they are not proof.
-            if (vm.tableData1 === state.previousResult || !vm.clickSearchBtn) return reply('waiting');
-            if (vm.downAccountNo !== account || vm.loadBgnDate !== state.start || vm.loadEndDate !== state.end)
-                return reply('failed');
-            return advance();
+            if (state.response !== 'data' || vm.tableData1 === state.previousResult ||
+                !vm.clickSearchBtn || Number(vm.flag) !== 1 || !Array.isArray(vm.tableData1) ||
+                !vm.tableData1.length) return reply('waiting');
+            state.phase = 'data';
+            state.dataRows = vm.tableData1;
+            state.dataTotal = Number(vm.Total);
+        }
+        if (['data', 'pdf-menu', 'pdf-download'].includes(state.phase)) {
+            const company = vm.accountList[index]?.AccountName;
+            if (state.response !== 'data' || state.downloadFailed || filters() !== state.queryFilters ||
+                vm.tableData1 !== state.dataRows || !vm.tableData1.length || !vm.clickSearchBtn ||
+                Number(vm.flag) !== 1 || Number(vm.Total) !== state.dataTotal ||
+                !Number.isInteger(state.dataTotal) || state.dataTotal <= 0 ||
+                state.responseTotal !== state.dataTotal || vm.downAccountNo !== account ||
+                vm.loadBgnDate !== state.start || vm.loadEndDate !== state.end ||
+                typeof company !== 'string' || !company.trim() || !/^\d{4}$/.test(account.slice(-4)) ||
+                vm.info?.AcNo !== account || vm.info?.AcName !== company ||
+                (state.identity && state.identity.companyName !== company)) return reply('failed');
+            state.identity = { companyName: company, accountLast4: account.slice(-4) };
+            if (state.dataTotal > 1000) return reply('pdf-limit');
+            if (request.operation === 'query-account') return { ...reply('query-data'), ...state.identity };
+            if (['validate-pdf-download', 'validate-pdf-permission', 'pdf-saved'].includes(request.operation)) {
+                if (state.phase !== 'pdf-download' || !state.pdfUri ||
+                    (request.operation === 'validate-pdf-download' && request.downloadUri !== state.pdfUri) ||
+                    (request.operation === 'pdf-saved' && !state.pdfVerified) || Number(vm.downLoadType) !== 4 ||
+                    String(vm.orderBy) !== '1') return reply('failed');
+                if (request.operation === 'validate-pdf-permission')
+                    return { ...reply('pdf-permission-ready'), ...state.identity };
+                state.pdfVerified = true;
+                if (request.operation === 'pdf-saved') {
+                    state.savedAccounts.push({ account, companyName: company });
+                    return advance();
+                }
+                return { ...reply('pdf-verified'), ...state.identity };
+            }
+            if (request.operation !== 'download-pdf') return reply('failed');
+            if (state.phase === 'data') {
+                const menus = all(vm.$el, '.downlownNew .down-icon').filter(element =>
+                    Array.from(element.children).some(child => child.tagName === 'SPAN' &&
+                        child.textContent.trim() === '\u4e0b\u8f7d\u5168\u90e8'));
+                if (menus.length !== 1 || !enabled(menus[0])) return reply('pdf-menu-unavailable');
+                // The bank's hover-only submenu is hidden until hover, but its bound
+                // PDF item is stable. Click only under the visible "download all" owner.
+                const items = Array.from(menus[0].querySelectorAll('ol.printdiv > li'))
+                    .filter(element => element.textContent.trim() === 'PDF' && enabled(element));
+                if (items.length !== 1) return reply('pdf-menu-unavailable');
+                state.phase = 'pdf-menu';
+                items[0].click();
+                return reply('waiting');
+            }
+            if (state.phase === 'pdf-menu') {
+                if (!dialogs.length) return reply('waiting');
+                if (!vm.dialogVisible || Number(vm.downLoadType) !== 4) return reply('failed');
+                const sort = all(dialogs[0], '.dialogfooter button').filter(element =>
+                    element.textContent.replace(/\s/g, '') === '\u6309\u4ea4\u6613\u65e5\u671f\u6b63\u5e8f\u4e0b\u8f7d');
+                if (sort.length !== 1 || !enabled(sort[0])) return reply('pdf-menu-unavailable');
+                const active = state, ticket = state.ticket;
+                const filename = '\u660e\u7ec6\u67e5\u8be2_' + state.start + '-' + state.end +
+                    '_\u5171' + vm.Total + '\u7b14.pdf';
+                state.downloadObserver = event => {
+                    if (document[key] !== active || active.ticket !== ticket) return;
+                    // User interaction during this asynchronous request invalidates ownership.
+                    if (event.isTrusted) { active.downloadFailed = true; return; }
+                    const anchor = event.target?.closest?.('a[download]');
+                    if (!anchor) return;
+                    if (active.pdfUri || anchor.download !== filename ||
+                        !/^blob:https:\/\/corpebank\.psbc\.com\/[0-9a-f-]{36}$/i.test(anchor.href) ||
+                        Number(vm.downLoadType) !== 4 || String(vm.orderBy) !== '1') {
+                        active.downloadFailed = true;
+                        return;
+                    }
+                    active.pdfUri = anchor.href;
+                };
+                document.addEventListener('click', state.downloadObserver, true);
+                state.phase = 'pdf-download';
+                sort[0].click();
+                return reply('pdf-started');
+            }
+            return reply('pdf-started');
         }
         return reply('failed');
     } catch {

@@ -52,13 +52,26 @@ internal sealed class WpfDocumentsExporter : IAsyncDisposable
                 var page = new WpfPsbcExportPage(_browser);
                 await new PsbcExportNavigation(page.ExecuteAsync).OpenAsync(Publish, linked.Token);
                 var screenshots = 0;
+                var pdfs = 0;
+                var receipts = new PsbcReceiptQueryResult(0, 0);
                 var count = await new PsbcDetailQuery(page.QueryAsync, captureEmpty: async (request, result, cancellation) =>
                 {
                     await page.CaptureEmptyAsync(request, result, month, directory, cancellation);
                     screenshots++;
+                }, downloadPdf: async (request, result, cancellation) =>
+                {
+                    await page.DownloadPdfAsync(request, result, month, directory, cancellation);
+                    pdfs++;
+                }, afterStatements: async (request, savedCount, cancellation) =>
+                {
+                    receipts = await new PsbcReceiptQuery(page.QueryAsync,
+                        ct => new PsbcExportNavigation(page.ExecuteAsync).OpenAsync(Publish, ct, receipts: true),
+                        (current, result, ct) => page.DownloadPdfAsync(current, result, month, directory, ct, Publish))
+                        .ExportAsync(request, savedCount, Publish, cancellation);
                 }).QueryAsync(selectedMonth, Publish, linked.Token);
                 Publish($"已完成 {count} 个邮储账号的 {selectedMonth.Year} 年 {month} 月查询，" +
-                    $"已保存 {screenshots} 张无数据截图到下载目录。有数据的流水和回单下载暂未处理。");
+                    $"已保存 {pdfs} 份流水 PDF、{screenshots} 张无数据截图、{receipts.Saved} 份回单 PDF 到下载目录。" +
+                    (receipts.Empty > 0 ? $"另有 {receipts.Empty} 个账户无回单，已跳过。" : ""));
                 return;
             }
             // Both stages share exactly one year/month/directory snapshot. Each

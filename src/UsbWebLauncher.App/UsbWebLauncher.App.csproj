@@ -11,10 +11,12 @@
     <EmbeddedResource Include="Browser\PsbcCertificateLogin.js" />
     <EmbeddedResource Include="Browser\PsbcExportNavigation.js" />
     <EmbeddedResource Include="Browser\PsbcDetailQuery.js" />
+    <EmbeddedResource Include="Browser\PsbcReceiptQuery.js" />
     <EmbeddedResource Include="Browser\PsbcInputTrace.js" />
     <EmbeddedResource Include="Browser\CcbStatementExport.js" />
     <EmbeddedResource Include="Browser\CcbReceiptExport.js" />
     <EmbeddedResource Include="Browser\CcbCurrentCompany.js" />
+    <EmbeddedResource Include="Browser\PsbcCurrentCompany.js" />
     <EmbeddedResource Include="Browser\CcbKnownPopupDismiss.js" />
     <EmbeddedResource Include="Browser\CcbKnownPopupBootstrap.js" />
     <None Update="launcher-profile.json">

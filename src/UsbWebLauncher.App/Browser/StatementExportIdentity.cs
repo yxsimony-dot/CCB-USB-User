@@ -4,18 +4,21 @@ namespace UsbWebLauncher.App.Browser;
 
 public sealed class StatementExportIdentity
 {
-    private StatementExportIdentity(string companyName, string accountLast4, string fileStem, ExportDocumentKind documentKind)
+    private StatementExportIdentity(string companyName, string accountLast4, string fileStem, ExportDocumentKind documentKind,
+        string bankName)
     {
         CompanyName = companyName;
         AccountLast4 = accountLast4;
         FileStem = fileStem;
         DocumentKind = documentKind;
+        BankName = bankName;
     }
 
     public string CompanyName { get; }
     public string AccountLast4 { get; }
     public string FileStem { get; }
     public ExportDocumentKind DocumentKind { get; }
+    public string BankName { get; }
 
     public static StatementExportIdentity CreateReceipt(string companyName, string accountLast4, int month) =>
         Create(companyName, accountLast4, month, ExportDocumentKind.ElectronicReceipt);
@@ -25,6 +28,9 @@ public sealed class StatementExportIdentity
 
     public static StatementExportIdentity CreatePsbc(string companyName, string accountLast4, int month)
         => CreateForBank(companyName, accountLast4, month, ExportDocumentKind.Statement, "邮储");
+
+    public static StatementExportIdentity CreatePsbcReceipt(string companyName, string accountLast4, int month)
+        => CreateForBank(companyName, accountLast4, month, ExportDocumentKind.ElectronicReceipt, "邮储");
 
     private static StatementExportIdentity CreateForBank(
         string companyName, string accountLast4, int month, ExportDocumentKind kind, string bank)
@@ -49,6 +55,6 @@ public sealed class StatementExportIdentity
 
         var safeCompany = new string(company.Select(character =>
             char.IsControl(character) || "<>:\"/\\|?*".Contains(character) ? '_' : character).ToArray());
-        return new StatementExportIdentity(company, accountLast4, $"{monthPrefix}{safeCompany}-{bank}{accountLast4}-{documentSuffix}", kind);
+        return new StatementExportIdentity(company, accountLast4, $"{monthPrefix}{safeCompany}-{bank}{accountLast4}-{documentSuffix}", kind, bank);
     }
 }

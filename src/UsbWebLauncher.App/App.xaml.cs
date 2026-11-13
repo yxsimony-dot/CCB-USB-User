@@ -399,10 +399,14 @@ public partial class App : Application
             _window.ViewModel.ConfigureStopBusinessCommand(
                 _ => StopBusinessSessionAsync(callbackGuard));
             _documentsExporter = new WpfDocumentsExporter(browser, _window.DownloadSettings, bankFlow.Kind);
-            _currentCompanyDisplay = new WpfCurrentCompanyDisplay(browser,
-                text => Dispatcher.BeginInvoke(new Action(() =>
+            _currentCompanyDisplay = new WpfCurrentCompanyDisplay(browser, bankFlow.Kind,
+                (text, companyName, accountLast4) => Dispatcher.BeginInvoke(new Action(() =>
                     callbackGuard.TryPublish(
-                        () => _window.ViewModel.UpdateCurrentCompany(text)))));
+                        () =>
+                        {
+                            _window.ViewModel.UpdateCurrentCompany(text);
+                            _window.ViewModel.UpdateStatementPreview(companyName, accountLast4);
+                        }))));
             var exporter = _documentsExporter;
             _exportStateChangedHandler = (sender, eventArgs) =>
                 OnExportStateChanged(
