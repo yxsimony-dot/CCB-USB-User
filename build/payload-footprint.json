@@ -7,13 +7,13 @@
   ],
   "baseline": {
     "fileCount": 285,
-    "unpackedBytes": 275053101
+    "unpackedBytes": 275117613
   },
   "maximum": {
     "fileCount": 285,
-    "unpackedBytes": 275056682
+    "unpackedBytes": 275121194
   },
-  "rationale": "The 2026-11-12 PSBC release retains the conventional self-contained win-x64 layout, required runtime, WebView2, extension, bank profiles, broker and installer, and the existing zh-Hans-only satellite policy. Compared with the measured 1.1.21 local installer payload (274,893,768 bytes), the normalized 1.1.36 payload adds exactly 159,333 bytes: App.dll 132,096; Core.dll 2,560; Windows.dll 12,288; broker executable 12,288; broker policy 51; PSBC profile 32; installer script 18. The changes include the accumulated PSBC login diagnostics/manual-login handling, ordered detail queries, empty-result captures and download-directory button. Text inputs now follow the committed CRLF checkout contract, including the PSBC profile. The file set remains exactly 285 files, with no new dependencies or diagnostic output in the payload. The measured baseline is 275,053,101 bytes; the existing 3,581-byte toolchain allowance is retained, giving a maximum of 275,056,682 bytes. Further growth requires an explicit reviewed update.",
+  "rationale": "The 2026-11-13 stable 1.1.41 release retains the conventional self-contained win-x64 layout, required runtime, WebView2, extension, bank profiles, broker and installer, and the existing zh-Hans-only satellite policy. Compared with the measured normalized 1.1.36 payload (275,053,101 bytes), the fresh 1.1.41 payload adds exactly 64,512 bytes, entirely in UsbWebLauncher.App.dll (823,808 to 888,320 bytes). The changes include PSBC statement/receipt PDF exports, receipt confirmation acknowledgment, current-company detection and statement filename preview/copy. All other payload file sizes are unchanged. The file set remains exactly 285 files, with no new dependencies, downloaded banking data or diagnostic output in the payload. The measured baseline is 275,117,613 bytes; the existing 3,581-byte toolchain allowance is retained, giving a maximum of 275,121,194 bytes. Further growth requires an explicit reviewed update.",
   "reduction": {
     "unfilteredAppFileCount": 481,
     "acceptedAppFileCount": 277,
