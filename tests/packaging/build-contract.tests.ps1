@@ -29,7 +29,7 @@ $buildEntry = Get-Content (Join-Path $PSScriptRoot '../../build/build.ps1') -Raw
 Assert ($buildEntry -match "'-p:PublishSingleFile=false','-p:PublishTrimmed=false'") 'App publish safety properties'
 Assert ($buildEntry -match "'-p:PublishSingleFile=true','-p:PublishTrimmed=false','-p:EnableSingleFileAnalyzer=false'") 'broker publish safety properties'
 $version = Get-ProductVersion (Join-Path $PSScriptRoot '../../build/version.json') ''
-Assert ($version.fileVersion -eq '1.1.0.0') 'file version derivation'
+Assert ($version.fileVersion -eq "$($version.version).0") 'file version derivation'
 Reject { Get-ProductVersion (Join-Path $PSScriptRoot '../../build/version.json') 'v9.0.0' }
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('uwl-payload-test-' + [guid]::NewGuid())
 New-Item $dir -ItemType Directory | Out-Null
