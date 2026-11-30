@@ -88,12 +88,18 @@ public sealed class UsbDetectionStrategyTests
         Assert.True(prompt.Enabled);
         Assert.Equal("psbc-uk-password-v1", prompt.PolicyId);
         Assert.Equal(
-            NativePromptWindowScopes.TrustedClientStrictTopLevel,
+            NativePromptWindowScopes.TrustedPublisherStrictTopLevel,
             prompt.WindowScope);
-        Assert.Equal("msedgewebview2.exe", prompt.ProcessFileName);
-        Assert.Equal("校验UK密码", prompt.WindowTitle);
+        Assert.Equal("EsPSBCUI.exe", prompt.ProcessFileName);
+        Assert.Equal(
+            "82819E262001C9D9C962EDE084C3E42187EDA1C7580027FBB2C2B545E3E248BC",
+            prompt.ProcessSha256);
+        Assert.Equal(
+            "3723D4D6F69F5999BC6216222A69886352EDBF75",
+            prompt.PublisherCertificateThumbprint);
+        Assert.Equal("验证Ukey用户密码", prompt.WindowTitle);
         Assert.Equal("Edit", prompt.InputWindowClass);
-        Assert.Equal(3005, prompt.InputControlId);
+        Assert.Equal(1266, prompt.InputControlId);
         Assert.Equal("Button", prompt.SubmitWindowClass);
         Assert.Equal(1, prompt.SubmitControlId);
         Assert.Equal(

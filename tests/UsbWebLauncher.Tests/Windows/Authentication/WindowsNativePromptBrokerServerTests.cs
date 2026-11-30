@@ -478,6 +478,26 @@ public sealed class WindowsNativePromptBrokerServerTests
         }
     }
 
+    [Fact]
+    public void PolicyFile_AcceptsStrictTrustedPublisherTopLevelPolicy()
+    {
+        var prompt = NativePromptWindowMatcherTests.PsbcPublisherStrictTopLevelPolicy(1000) with
+        {
+            BrokerPipeName = WindowsNativePromptBrokerInstaller.BrokerPipeName
+        };
+        var path = WritePolicyFile(prompt);
+        try
+        {
+            var policy = NativePromptBrokerPolicyFile.Load(path);
+
+            Assert.True(policy.IsPackageValid);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Theory]
     [InlineData("{\"protocolVersion\":1,\"PolicyHash\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"Prompt\":{}}")]
     [InlineData("{\"ProtocolVersion\":1,\"ProtocolVersion\":1,\"PolicyHash\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"Prompt\":{}}")]

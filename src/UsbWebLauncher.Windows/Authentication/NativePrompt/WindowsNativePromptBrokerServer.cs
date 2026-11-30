@@ -117,13 +117,22 @@ internal sealed partial record NativePromptBrokerPolicy
             prompt.WindowScope,
             NativePromptWindowScopes.TrustedClientStrictTopLevel,
             StringComparison.Ordinal);
-        return (isTrustedClientDescendant || isTrustedClientTopLevel || isTrustedClientStrictTopLevel) &&
+        var isTrustedPublisherStrictTopLevel = string.Equals(
+            prompt.WindowScope,
+            NativePromptWindowScopes.TrustedPublisherStrictTopLevel,
+            StringComparison.Ordinal);
+        return (isTrustedClientDescendant ||
+                isTrustedClientTopLevel ||
+                isTrustedClientStrictTopLevel ||
+                isTrustedPublisherStrictTopLevel) &&
                string.IsNullOrEmpty(prompt.ProcessPath) &&
-               (isTrustedClientStrictTopLevel
+               (isTrustedClientStrictTopLevel || isTrustedPublisherStrictTopLevel
                    ? UpperSha256().IsMatch(prompt.ProcessSha256)
                    : string.IsNullOrEmpty(prompt.ProcessSha256) || UpperSha256().IsMatch(prompt.ProcessSha256)) &&
                IsExecutableFileName(prompt.ProcessFileName) &&
-               (isTrustedClientTopLevel || isTrustedClientStrictTopLevel
+               (isTrustedClientTopLevel ||
+                isTrustedClientStrictTopLevel ||
+                isTrustedPublisherStrictTopLevel
                    ? !string.IsNullOrWhiteSpace(prompt.WindowTitle)
                    : prompt.WindowTitle is not null) &&
                prompt.RequiredChildWindowClasses is { Count: 0 } &&

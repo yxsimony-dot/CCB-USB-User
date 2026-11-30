@@ -234,6 +234,7 @@ internal static class NativePromptWindowMatcher
 
         var isTrustedClientTopLevel = IsTrustedClientTopLevel(policy);
         var isTrustedClientStrictTopLevel = IsTrustedClientStrictTopLevel(policy);
+        var isTrustedPublisherStrictTopLevel = IsTrustedPublisherStrictTopLevel(policy);
         return policy.Enabled &&
                candidate.WindowHandle != IntPtr.Zero &&
                candidate.IsVisible &&
@@ -260,7 +261,9 @@ internal static class NativePromptWindowMatcher
                          candidate.SignerCertificateThumbprint,
                          policy.PublisherCertificateThumbprint,
                          StringComparison.Ordinal) &&
-                     (isTrustedClientStrictTopLevel
+                      (isTrustedPublisherStrictTopLevel
+                          ? IsTrustedPublisherStrictTopLevelMatch(policy, candidate)
+                          : isTrustedClientStrictTopLevel
                          ? IsTrustedClientStrictTopLevelMatch(
                              policy,
                              candidate,
@@ -504,6 +507,16 @@ internal static class NativePromptWindowMatcher
         trustedClientProcessId > 0 &&
         candidate.ProcessId != trustedClientProcessId &&
         candidate.ParentProcessId == trustedClientProcessId &&
+        IsStrictTopLevelMatch(policy, candidate);
+
+    private static bool IsTrustedPublisherStrictTopLevelMatch(
+        ClientCertificateNativePromptOptions policy,
+        NativePromptWindowSnapshot candidate) =>
+        IsStrictTopLevelMatch(policy, candidate);
+
+    private static bool IsStrictTopLevelMatch(
+        ClientCertificateNativePromptOptions policy,
+        NativePromptWindowSnapshot candidate) =>
         candidate.IsTopLevel &&
         candidate.IntegrityRid == MediumIntegrityRid &&
         candidate.RootWindowHandle == candidate.WindowHandle &&
@@ -585,6 +598,12 @@ internal static class NativePromptWindowMatcher
         string.Equals(
             policy.WindowScope,
             NativePromptWindowScopes.TrustedClientStrictTopLevel,
+            StringComparison.Ordinal);
+
+    private static bool IsTrustedPublisherStrictTopLevel(ClientCertificateNativePromptOptions policy) =>
+        string.Equals(
+            policy.WindowScope,
+            NativePromptWindowScopes.TrustedPublisherStrictTopLevel,
             StringComparison.Ordinal);
 
     internal const int MediumIntegrityRid = 0x00002000;

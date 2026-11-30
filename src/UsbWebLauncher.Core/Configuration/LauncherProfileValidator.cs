@@ -340,12 +340,12 @@ public static partial class LauncherProfileValidator
         if (authentication.Enabled &&
             !string.Equals(
                 prompt.WindowScope,
-                NativePromptWindowScopes.TrustedClientStrictTopLevel,
+                NativePromptWindowScopes.TrustedPublisherStrictTopLevel,
                 StringComparison.Ordinal))
         {
             errors.Add(new(
                 "clientCertificateAuthentication.nativePromptContinuation.windowScope",
-                "启用的邮储认证必须使用严格的受信客户端顶层窗口作用域。"));
+                "启用的邮储认证必须使用严格的受信发布者顶层窗口作用域。"));
         }
 
         if (!authentication.Enabled && prompt.Enabled)
@@ -475,10 +475,15 @@ public static partial class LauncherProfileValidator
             nativePromptContinuation.WindowScope,
             NativePromptWindowScopes.TrustedClientStrictTopLevel,
             StringComparison.Ordinal);
+        var isTrustedPublisherStrictTopLevel = string.Equals(
+            nativePromptContinuation.WindowScope,
+            NativePromptWindowScopes.TrustedPublisherStrictTopLevel,
+            StringComparison.Ordinal);
         if (!isTopLevelProcess &&
             !isTrustedClientDescendant &&
             !isTrustedClientTopLevel &&
-            !isTrustedClientStrictTopLevel)
+            !isTrustedClientStrictTopLevel &&
+            !isTrustedPublisherStrictTopLevel)
         {
             errors.Add(new(
                 "clientCertificateAuthentication.nativePromptContinuation.windowScope",
@@ -504,7 +509,8 @@ public static partial class LauncherProfileValidator
         }
         else if (isTrustedClientDescendant ||
                  isTrustedClientTopLevel ||
-                 isTrustedClientStrictTopLevel)
+                 isTrustedClientStrictTopLevel ||
+                 isTrustedPublisherStrictTopLevel)
         {
             if (!string.IsNullOrEmpty(nativePromptContinuation.ProcessPath))
             {
@@ -520,7 +526,7 @@ public static partial class LauncherProfileValidator
                     "子对话框进程文件名必须是不含路径的 .exe 文件名。"));
             }
 
-            if (isTrustedClientStrictTopLevel &&
+            if ((isTrustedClientStrictTopLevel || isTrustedPublisherStrictTopLevel) &&
                 (string.IsNullOrWhiteSpace(nativePromptContinuation.ProcessSha256) ||
                  !NativePromptSha256Pattern().IsMatch(nativePromptContinuation.ProcessSha256)))
             {
@@ -529,6 +535,7 @@ public static partial class LauncherProfileValidator
                     "Strict trusted-client prompt process SHA-256 must be 64 hexadecimal characters."));
             }
             else if (!isTrustedClientStrictTopLevel &&
+                     !isTrustedPublisherStrictTopLevel &&
                      !string.IsNullOrEmpty(nativePromptContinuation.ProcessSha256) &&
                      !NativePromptSha256Pattern().IsMatch(nativePromptContinuation.ProcessSha256))
             {
@@ -575,7 +582,10 @@ public static partial class LauncherProfileValidator
                 "Trusted-client top-level prompt publisher thumbprint must be empty."));
         }
 
-        if ((isTopLevelProcess || isTrustedClientTopLevel || isTrustedClientStrictTopLevel) &&
+        if ((isTopLevelProcess ||
+             isTrustedClientTopLevel ||
+             isTrustedClientStrictTopLevel ||
+             isTrustedPublisherStrictTopLevel) &&
             string.IsNullOrWhiteSpace(nativePromptContinuation.WindowTitle))
         {
             errors.Add(new(

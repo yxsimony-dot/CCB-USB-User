@@ -72,6 +72,31 @@ public sealed class SetupApiUsbDeviceEnumeratorHardwareTests
 
     [Fact]
     [Trait("Category", "Hardware")]
+    public async Task DetectAsync_WhenExcelsecuD080PsbcTokenIsConnected_ReturnsReady()
+    {
+        if (!HardwareTestGate.IsEnabled)
+        {
+            return;
+        }
+
+        var devices = await new SetupApiUsbDeviceEnumerator().EnumerateAsync();
+        var candidate = Assert.Single(devices.Where(device =>
+            device.HardwareIds.Any(id =>
+                id.StartsWith("USB\\VID_1EA8&PID_D080", StringComparison.OrdinalIgnoreCase) &&
+                !id.Contains("&MI_", StringComparison.OrdinalIgnoreCase))));
+        var detector = new PsbcUsbKeyProbeAggregator(
+            new WindowsPsbcUsbKeyEnvironmentQuery());
+
+        var results = await detector.DetectAsync(devices);
+
+        var ready = Assert.Single(results.Where(result =>
+            result.VendorFamily == UsbKeyVendorFamily.Excelsecu));
+        Assert.Equal(UsbKeyDetectionStatus.Ready, ready.Status);
+        Assert.Equal(candidate.InstanceId, ready.PhysicalInstanceId);
+    }
+
+    [Fact]
+    [Trait("Category", "Hardware")]
     public async Task PresenceObserver_WhenTendyronPsbcTokenIsAlreadyConnected_PublishesReady()
     {
         if (!HardwareTestGate.IsEnabled)

@@ -25,6 +25,29 @@ public sealed class PsbcClientCertificateSelectorTests
     }
 
     [Fact]
+    public void Select_SelectsExactlyOneCurrentExcelsecuKeyCertificate()
+    {
+        var candidate = Candidate(
+            container: "SYNTHETIC_EXCELSECU_CONTAINER",
+            providerName: "Excelsecu eBank CSP for PSBC");
+        var context = Context() with
+        {
+            Key = UsbKeyDetectionResult.Ready(
+                UsbKeyVendorFamily.Excelsecu,
+                @"USB\VID_1EA8&PID_D080\SYNTHETIC",
+                "SYNTHETIC_EXCELSECU_CONTAINER")
+        };
+
+        var result = Select([candidate], context: context);
+
+        Assert.True(result.IsSelected);
+        Assert.Equal(
+            PsbcClientCertificateSelectionStatus.Selected,
+            result.Status);
+        Assert.Same(candidate, result.SelectedCertificate);
+    }
+
+    [Fact]
     public void Select_SelectsQualifiedCertificateFromSecondVerifiedContainer()
     {
         const string qualified = @"\\.\Synthetic Reader\SIGNING";
@@ -259,7 +282,8 @@ public sealed class PsbcClientCertificateSelectorTests
         string container = "SYNTHETIC_PSBC_CONTAINER",
         DateTimeOffset? validFromUtc = null,
         DateTimeOffset? validToUtc = null,
-        IReadOnlyList<ClientCertificateEnhancedKeyUsage>? usages = null) =>
+        IReadOnlyList<ClientCertificateEnhancedKeyUsage>? usages = null,
+        string providerName = "Tendyron OnKey193 CSP PSBC v1.0") =>
         new(
             "1111111111111111111111111111111111111111",
             "Synthetic PSBC Certificate",
@@ -272,7 +296,7 @@ public sealed class PsbcClientCertificateSelectorTests
             usages ?? [new("1.3.6.1.5.5.7.3.2", "Client Authentication")],
             new(
                 ClientCertificateProviderKind.Csp,
-                "Tendyron OnKey193 CSP PSBC v1.0",
+                providerName,
                 1,
                 container,
                 "AT_SIGNATURE",

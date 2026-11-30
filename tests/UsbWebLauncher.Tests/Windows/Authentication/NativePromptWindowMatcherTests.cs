@@ -450,6 +450,70 @@ public sealed class NativePromptWindowMatcherTests
     }
 
     [Fact]
+    public void IsMatch_TrustedPublisherStrictTopLevelDoesNotRequireClientParent()
+    {
+        Assert.True(NativePromptWindowMatcher.IsMatch(
+            PsbcPublisherStrictTopLevelPolicy(),
+            PsbcPublisherStrictTopLevelCandidate(),
+            TrustedClientProcessId));
+    }
+
+    [Theory]
+    [InlineData("wrong-title")]
+    [InlineData("wrong-process-file")]
+    [InlineData("wrong-hash")]
+    [InlineData("invalid-signature")]
+    [InlineData("wrong-signer")]
+    [InlineData("wrong-owner")]
+    [InlineData("wrong-session")]
+    [InlineData("wrong-integrity")]
+    [InlineData("wrong-input-id")]
+    [InlineData("wrong-submit-id")]
+    public void IsMatch_TrustedPublisherStrictTopLevelIdentityDifference_ReturnsFalse(string difference)
+    {
+        var candidate = PsbcPublisherStrictTopLevelCandidate();
+        candidate = difference switch
+        {
+            "wrong-title" => candidate with { WindowTitle = "其他密码窗口" },
+            "wrong-process-file" => candidate with { ProcessPath = @"C:\Windows\notepad.exe" },
+            "wrong-hash" => candidate with { ProcessSha256 = new string('F', 64) },
+            "invalid-signature" => candidate with { IsAuthenticodeValid = false },
+            "wrong-signer" => candidate with { SignerCertificateThumbprint = new string('F', 40) },
+            "wrong-owner" => candidate with { ProcessOwnerSid = "S-1-5-21-2000" },
+            "wrong-session" => candidate with { ProcessSessionId = 4 },
+            "wrong-integrity" => candidate with { IntegrityRid = 0x3000 },
+            "wrong-input-id" => candidate with { InputControlId = 1267 },
+            "wrong-submit-id" => candidate with { SubmitControlId = 2 },
+            _ => throw new ArgumentOutOfRangeException(nameof(difference))
+        };
+
+        Assert.False(NativePromptWindowMatcher.IsMatch(
+            PsbcPublisherStrictTopLevelPolicy(),
+            candidate,
+            TrustedClientProcessId));
+    }
+
+    [Fact]
+    public void TryFindUniqueMatch_TrustedPublisherStrictTopLevelMultipleCandidatesFailsClosed()
+    {
+        var exact = PsbcPublisherStrictTopLevelCandidate();
+
+        Assert.False(NativePromptWindowMatcher.TryFindUniqueMatch(
+            PsbcPublisherStrictTopLevelPolicy(),
+            [
+                exact,
+                exact with
+                {
+                    WindowHandle = new IntPtr(0x6100),
+                    RootWindowHandle = new IntPtr(0x6100)
+                }
+            ],
+            TrustedClientProcessId,
+            out var match));
+        Assert.Null(match);
+    }
+
+    [Fact]
     public void TryFindUniqueMatch_PsbcStrictTopLevelNoCompleteCandidate_ReturnsFalse()
     {
         var candidates = new[]
@@ -785,6 +849,17 @@ public sealed class NativePromptWindowMatcherTests
             SubmitControlId = 1
         };
 
+    internal static ClientCertificateNativePromptOptions PsbcPublisherStrictTopLevelPolicy(
+        int timeoutMilliseconds = 50) => PsbcStrictTopLevelPolicy(timeoutMilliseconds) with
+        {
+            WindowScope = NativePromptWindowScopes.TrustedPublisherStrictTopLevel,
+            ProcessSha256 = "82819E262001C9D9C962EDE084C3E42187EDA1C7580027FBB2C2B545E3E248BC",
+            ProcessFileName = "EsPSBCUI.exe",
+            PublisherCertificateThumbprint = "3723D4D6F69F5999BC6216222A69886352EDBF75",
+            WindowTitle = "验证Ukey用户密码",
+            InputControlId = 1266
+        };
+
     internal static NativePromptWindowSnapshot Candidate() => new(
         WindowHandle: new IntPtr(0x1234),
         IsTopLevel: true,
@@ -893,6 +968,19 @@ public sealed class NativePromptWindowMatcherTests
         SubmitWindowClass: "Button",
         SubmitControlId: 1,
         ParentProcessId: TrustedClientProcessId);
+
+    internal static NativePromptWindowSnapshot PsbcPublisherStrictTopLevelCandidate() =>
+        PsbcStrictTopLevelCandidate() with
+        {
+            WindowTitle = "验证Ukey用户密码",
+            ProcessId = 28260,
+            ProcessPath = @"C:\Program Files (x86)\EsEBankTools\ExcelSecu_PSBC\EsPSBCUI.exe",
+            ProcessSha256 = "82819E262001C9D9C962EDE084C3E42187EDA1C7580027FBB2C2B545E3E248BC",
+            SignerCertificateThumbprint = "3723D4D6F69F5999BC6216222A69886352EDBF75",
+            RootProcessId = 28260,
+            InputControlId = 1266,
+            ParentProcessId = 24752
+        };
 
     private static NativePromptControlSnapshot Control(
         IntPtr handle,

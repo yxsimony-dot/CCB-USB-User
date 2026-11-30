@@ -27,8 +27,10 @@ public static class PsbcClientCertificateCorrelationPolicy
 {
     private const string TendyronProviderName =
         "Tendyron OnKey193 CSP PSBC v1.0";
-    private const uint TendyronProviderType = 1;
-    private const string TendyronKeySpec = "AT_SIGNATURE";
+    private const string ExcelsecuProviderName =
+        "Excelsecu eBank CSP for PSBC";
+    private const uint PsbcProviderType = 1;
+    private const string PsbcKeySpec = "AT_SIGNATURE";
 
     public static PsbcClientCertificateCorrelationResult Correlate(
         UsbKeyDetectionResult key,
@@ -43,7 +45,13 @@ public static class PsbcClientCertificateCorrelationPolicy
             return Result(PsbcClientCertificateCorrelationStatus.KeyNotReady);
         }
 
-        if (key.VendorFamily != UsbKeyVendorFamily.Tendyron)
+        var expectedProviderName = key.VendorFamily switch
+        {
+            UsbKeyVendorFamily.Tendyron => TendyronProviderName,
+            UsbKeyVendorFamily.Excelsecu => ExcelsecuProviderName,
+            _ => null
+        };
+        if (expectedProviderName is null)
         {
             return Result(
                 PsbcClientCertificateCorrelationStatus.VendorEvidencePending);
@@ -72,14 +80,14 @@ public static class PsbcClientCertificateCorrelationPolicy
 
         if (!string.Equals(
                 ClientCertificateAuthenticationOptions.Normalize(provider.ProviderName),
-                TendyronProviderName,
+                expectedProviderName,
                 StringComparison.OrdinalIgnoreCase))
         {
             return Result(
                 PsbcClientCertificateCorrelationStatus.ProviderNameMismatch);
         }
 
-        if (provider.ProviderType != TendyronProviderType)
+        if (provider.ProviderType != PsbcProviderType)
         {
             return Result(
                 PsbcClientCertificateCorrelationStatus.ProviderTypeMismatch);
@@ -87,7 +95,7 @@ public static class PsbcClientCertificateCorrelationPolicy
 
         if (!string.Equals(
                 ClientCertificateAuthenticationOptions.NormalizeKeySpec(provider.KeySpec),
-                TendyronKeySpec,
+                PsbcKeySpec,
                 StringComparison.Ordinal))
         {
             return Result(PsbcClientCertificateCorrelationStatus.KeySpecMismatch);

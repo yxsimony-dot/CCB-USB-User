@@ -627,7 +627,7 @@ public sealed class LauncherProfileJsonTests
     }
 
     [Fact]
-    public void ShippedPsbcPrompt_MatchesVerifiedWebView157Patch46WithoutRelaxingChecks()
+    public void ShippedPsbcPrompt_MatchesVerifiedExcelSecuDialogWithoutRelaxingIdentityChecks()
     {
         var profilePath = FindRepoRootPath("src", "UsbWebLauncher.App", "psbc-launcher-profile.json");
         var authentication = Assert.IsType<ClientCertificateAuthenticationOptions>(
@@ -635,19 +635,14 @@ public sealed class LauncherProfileJsonTests
         var prompt = Assert.IsType<ClientCertificateNativePromptOptions>(
             authentication.NativePromptContinuation);
         var candidate = UsbWebLauncher.Tests.Windows.Authentication.NativePromptWindowMatcherTests
-            .PsbcStrictTopLevelCandidate() with
-        {
-            ProcessPath = @"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\157.0.4341.46\msedgewebview2.exe",
-            ProcessSha256 = "7D46F9E074D3630F52CCA1EE8DE6840D8EDF18700901348540C2690B79D7FD9D"
-        };
+            .PsbcPublisherStrictTopLevelCandidate();
         const int trustedClientProcessId =
             UsbWebLauncher.Tests.Windows.Authentication.NativePromptWindowMatcherTests.TrustedClientProcessId;
 
         Assert.True(NativePromptWindowMatcher.IsMatch(prompt, candidate, trustedClientProcessId));
         Assert.False(NativePromptWindowMatcher.IsMatch(prompt, candidate with
         {
-            ProcessPath = @"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\157.0.4341.42\msedgewebview2.exe",
-            ProcessSha256 = "51B4CD503D669D8F7F6FF6E9E22EFFEEBD28CCE11262DDEC815972A424474533"
+            ProcessPath = @"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\157.0.4341.46\msedgewebview2.exe"
         }, trustedClientProcessId));
         Assert.False(NativePromptWindowMatcher.IsMatch(
             prompt, candidate with { ProcessSha256 = new string('F', 64) }, trustedClientProcessId));
@@ -655,7 +650,7 @@ public sealed class LauncherProfileJsonTests
             prompt, candidate with { IsAuthenticodeValid = false }, trustedClientProcessId));
         Assert.False(NativePromptWindowMatcher.IsMatch(
             prompt, candidate with { SignerCertificateThumbprint = new string('F', 40) }, trustedClientProcessId));
-        Assert.False(NativePromptWindowMatcher.IsMatch(
+        Assert.True(NativePromptWindowMatcher.IsMatch(
             prompt, candidate with { ParentProcessId = trustedClientProcessId + 1 }, trustedClientProcessId));
         Assert.False(NativePromptWindowMatcher.IsMatch(
             prompt, candidate with { InputControlId = 3006 }, trustedClientProcessId));

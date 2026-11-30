@@ -241,4 +241,5 @@ public static class NativePromptWindowScopes
     public const string TrustedClientDescendant = "TrustedClientDescendant";
     public const string TrustedClientTopLevel = "TrustedClientTopLevel";
     public const string TrustedClientStrictTopLevel = "TrustedClientStrictTopLevel";
+    public const string TrustedPublisherStrictTopLevel = "TrustedPublisherStrictTopLevel";
 }

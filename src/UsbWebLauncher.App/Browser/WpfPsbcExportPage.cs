@@ -19,7 +19,10 @@ internal sealed class WpfPsbcExportPage(WebView2 browser)
             !Uri.TryCreate(core.Source, UriKind.Absolute, out var page) ||
             page.Scheme != "https" || page.Host != "corpebank.psbc.com" || page.Port != 443 ||
             page.UserInfo.Length != 0 || page.AbsolutePath != "/" || page.Query.Length != 0)
+        {
+            WriteQueryDiagnostic(request, new("unsupported"));
             return new("unsupported");
+        }
         var payload = JsonSerializer.Serialize(new
         {
             operation = request.Operation, runId = request.RunId,
@@ -31,13 +34,15 @@ internal sealed class WpfPsbcExportPage(WebView2 browser)
             ")(" + payload + ")").WaitAsync(token);
         using var parsed = JsonDocument.Parse(json);
         var root = parsed.RootElement;
-        return root.ValueKind == JsonValueKind.Object &&
+        PsbcDetailQueryReply reply = root.ValueKind == JsonValueKind.Object &&
             root.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String &&
             root.TryGetProperty("accountCount", out var count) && count.TryGetInt32(out var number)
                 ? new(status.GetString() ?? "failed", number,
                     ReadString(root, "companyName"), ReadString(root, "accountLast4"),
                     root.TryGetProperty("downloadOwned", out var owned) && owned.ValueKind == JsonValueKind.True,
                     ReadString(root, "failureReason"), ReadString(root, "downloadStage")) : new("failed");
+        WriteQueryDiagnostic(request, reply);
+        return reply;
     }
 
     private static string? ReadString(JsonElement root, string property) =>
@@ -63,13 +68,33 @@ internal sealed class WpfPsbcExportPage(WebView2 browser)
             deadline.CancelAfter(TimeSpan.FromSeconds(5));
             try
             {
-                var check = await QueryAsync(request with { Operation = "validate-pdf-permission" }, deadline.Token);
-                if (args.Handled || args.State != CoreWebView2PermissionState.Default) return;
+                var check = await WaitForDownloadPermissionAsync(
+                    cancellation => QueryAsync(request with { Operation = "validate-pdf-permission" }, cancellation),
+                    deadline.Token);
+                if (args.Handled || args.State != CoreWebView2PermissionState.Default)
+                {
+                    CertificateLoginDiagnostics.Write("psbc-download-permission-result", new
+                    {
+                        AlreadyDecided = true,
+                        Allowed = args.State == CoreWebView2PermissionState.Allow,
+                        CheckStatus = check.Status
+                    });
+                    return;
+                }
                 args.SavesInProfile = false;
                 args.State = !deadline.IsCancellationRequested && check.Status == "pdf-permission-ready" &&
                     check.CompanyName == result.CompanyName && check.AccountLast4 == result.AccountLast4
                     ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
                 args.Handled = true;
+                CertificateLoginDiagnostics.Write("psbc-download-permission-result", new
+                {
+                    AlreadyDecided = false,
+                    Allowed = args.State == CoreWebView2PermissionState.Allow,
+                    CheckStatus = check.Status,
+                    IdentityMatched = check.CompanyName == result.CompanyName &&
+                        check.AccountLast4 == result.AccountLast4,
+                    TimedOut = deadline.IsCancellationRequested
+                });
             }
             catch
             {
@@ -79,16 +104,35 @@ internal sealed class WpfPsbcExportPage(WebView2 browser)
                     args.State = CoreWebView2PermissionState.Deny;
                     args.Handled = true;
                 }
+                CertificateLoginDiagnostics.Write("psbc-download-permission-result", new
+                {
+                    AlreadyDecided = false,
+                    Allowed = false,
+                    CheckStatus = "exception",
+                    TimedOut = deadline.IsCancellationRequested
+                });
             }
         }
         void OnPermissionRequested(object? sender, CoreWebView2PermissionRequestedEventArgs args)
         {
-            if (args.PermissionKind != CoreWebView2PermissionKind.MultipleAutomaticDownloads ||
+            var expectedKind =
+                args.PermissionKind == CoreWebView2PermissionKind.MultipleAutomaticDownloads;
+            var expectedOrigin = Uri.TryCreate(args.Uri, UriKind.Absolute, out var origin) &&
+                origin.Scheme == "https" && origin.Host == "corpebank.psbc.com" && origin.Port == 443 &&
+                origin.UserInfo.Length == 0;
+            CertificateLoginDiagnostics.Write("psbc-download-permission-requested", new
+            {
+                ExpectedKind = expectedKind,
+                ExpectedOrigin = expectedOrigin,
+                AlreadyHandled = args.Handled,
+                DefaultState = args.State == CoreWebView2PermissionState.Default,
+                PreviousCheckCompleted = permissionCheck.IsCompleted,
+                TimedOut = timeout.IsCancellationRequested
+            });
+            if (!expectedKind ||
                 args.Handled || args.State != CoreWebView2PermissionState.Default ||
                 !permissionCheck.IsCompleted || timeout.IsCancellationRequested ||
-                !Uri.TryCreate(args.Uri, UriKind.Absolute, out var origin) ||
-                origin.Scheme != "https" || origin.Host != "corpebank.psbc.com" || origin.Port != 443 ||
-                origin.UserInfo.Length != 0) return;
+                !expectedOrigin) return;
             permissionCheck = CheckPermissionAsync(args);
         }
         core.PermissionRequested += OnPermissionRequested;
@@ -113,7 +157,7 @@ internal sealed class WpfPsbcExportPage(WebView2 browser)
                         }
                         await Task.Delay(150, cancellation);
                     }
-                });
+                }, diagnostics: CertificateLoginDiagnostics.Write);
             using var menu = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
             menu.CancelAfter(TimeSpan.FromSeconds(request.Receipt ? 90 : 20));
             while (true)
@@ -138,6 +182,12 @@ internal sealed class WpfPsbcExportPage(WebView2 browser)
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
+            CertificateLoginDiagnostics.Write("psbc-download-timeout", new
+            {
+                Receipt = request.Receipt,
+                FileStarted = fileStarted,
+                DownloadStage = downloadStage
+            });
             throw new StatementExportException(request.Receipt
                 ? $"邮储回单等待超时（{(fileStarted ? "保存下载文件" : DownloadStageMessage(downloadStage))}），未继续后续账号，请查看银行页面。"
                 : "等待邮储 PDF 下载超时，未继续后续账号，请查看银行页面。");
@@ -153,6 +203,34 @@ internal sealed class WpfPsbcExportPage(WebView2 browser)
             await permissionCheck;
         }
     }
+
+    internal static async Task<PsbcDetailQueryReply> WaitForDownloadPermissionAsync(
+        Func<CancellationToken, Task<PsbcDetailQueryReply>> check, CancellationToken token)
+    {
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            var reply = await check(token).WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            if (reply.Status != "waiting") return reply;
+            // The bank may click its download anchor before the loading overlay disappears.
+            // Keep the permission deferral open until validation settles or its deadline expires.
+            await Task.Delay(150, token);
+        }
+    }
+
+    private static void WriteQueryDiagnostic(
+        PsbcDetailQueryRequest request,
+        PsbcDetailQueryReply reply) =>
+        CertificateLoginDiagnostics.Write("psbc-export-query", new
+        {
+            request.Operation,
+            request.Receipt,
+            reply.Status,
+            reply.FailureReason,
+            reply.DownloadStage,
+            reply.DownloadOwned
+        });
 
     private static string DownloadStageMessage(string? stage) => stage switch
     {

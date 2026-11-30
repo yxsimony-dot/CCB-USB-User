@@ -8,7 +8,7 @@
             state?.end === request.endDate && state?.next === request.accountIndex &&
             !!state?.pdfUri && state.pdfUri === request.downloadUri;
         return { status, accountCount: state?.accounts?.length || 0, downloadOwned,
-            downloadStage: request.operation === 'download-pdf' ? checkpoint : null,
+            downloadStage: ['download-pdf', 'validate-pdf-permission'].includes(request.operation) ? checkpoint : null,
             failureReason: downloadOwned && !['waiting', 'pdf-verified'].includes(status) ? checkpoint : null };
     };
     const visible = element => {

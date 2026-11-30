@@ -63,6 +63,10 @@ public static class PsbcUsbKeyMatcher
                      device.VolumeLabels,
                      ["PSBC"])),
             UsbKeyVendorFamily.Excelsecu =>
+                PsbcUsbKeyCandidateMatcher.HasWholeUsbDeviceHardwareId(
+                    device,
+                    "1EA8",
+                    "D080") ||
                 PsbcUsbKeyCandidateMatcher.ContainsAny(device, ExcelsecuMarkers),
             UsbKeyVendorFamily.WatchData =>
                 PsbcUsbKeyCandidateMatcher.HasVendorId(device, "163C") ||
@@ -266,6 +270,24 @@ internal static class PsbcUsbKeyCandidateMatcher
         string vendorId,
         string productId) =>
         GetHardwareIdentifiers(device).Any(identifier =>
+            identifier.Contains(
+                $"VID_{vendorId}",
+                StringComparison.OrdinalIgnoreCase) &&
+            identifier.Contains(
+                $"PID_{productId}",
+                StringComparison.OrdinalIgnoreCase));
+
+    public static bool HasWholeUsbDeviceHardwareId(
+        UsbDeviceDescriptor device,
+        string vendorId,
+        string productId) =>
+        GetHardwareIdentifiers(device).Any(identifier =>
+            identifier.StartsWith(
+                "USB\\VID_",
+                StringComparison.OrdinalIgnoreCase) &&
+            !identifier.Contains(
+                "&MI_",
+                StringComparison.OrdinalIgnoreCase) &&
             identifier.Contains(
                 $"VID_{vendorId}",
                 StringComparison.OrdinalIgnoreCase) &&

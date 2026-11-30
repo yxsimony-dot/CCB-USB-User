@@ -25,24 +25,24 @@
       }
     },
     {
-      "PolicyHash": "0B11DD8A5A42AF4062E759EC5A95AE9BFF56083024EA1D72201C81DBC6F62460",
+      "PolicyHash": "ADCE298F546EB74A6F93E9661C461CEA210DFEBF4E09A8DA8DA957F8D759726C",
       "Prompt": {
         "Enabled": true,
         "BrokerPipeName": "UsbWebLauncher.NativePromptBroker.v1",
         "PolicyId": "psbc-uk-password-v1",
         "ProcessPath": "",
-        "ProcessSha256": "7D46F9E074D3630F52CCA1EE8DE6840D8EDF18700901348540C2690B79D7FD9D",
-        "PublisherCertificateThumbprint": "4028CAD637509D4744B17EC5B42AED8D7A31E6AF",
-        "WindowTitle": "校验UK密码",
+        "ProcessSha256": "82819E262001C9D9C962EDE084C3E42187EDA1C7580027FBB2C2B545E3E248BC",
+        "PublisherCertificateThumbprint": "3723D4D6F69F5999BC6216222A69886352EDBF75",
+        "WindowTitle": "验证Ukey用户密码",
         "WindowClass": "#32770",
         "RequiredChildWindowClasses": [],
         "TimeoutMilliseconds": 30000,
-        "WindowScope": "TrustedClientStrictTopLevel",
-        "ProcessFileName": "msedgewebview2.exe",
+        "WindowScope": "TrustedPublisherStrictTopLevel",
+        "ProcessFileName": "EsPSBCUI.exe",
         "TrustedRootWindowTitle": "",
         "TrustedRootWindowClassPrefix": "",
         "InputWindowClass": "Edit",
-        "InputControlId": 3005,
+        "InputControlId": 1266,
         "SubmitWindowClass": "Button",
         "SubmitControlId": 1
       }

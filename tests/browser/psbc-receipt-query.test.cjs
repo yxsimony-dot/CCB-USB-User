@@ -149,6 +149,36 @@ async function dataPage() {
     return p;
 }
 
+test('download permission waits for loading to disappear and retains exact ownership checks', async t => {
+    const p = await dataPage();
+    t.after(() => p.w.close());
+    p.download();
+    p.d.body.insertAdjacentHTML('beforeend', '<div class="el-loading-mask"></div>');
+    p.anchor();
+    const waiting = p.call('validate-pdf-permission');
+    assert.equal(waiting.status, 'waiting');
+    assert.equal(waiting.downloadStage, 'loading');
+    p.d.querySelector('.el-loading-mask').remove();
+    const ready = p.call('validate-pdf-permission');
+    assert.equal(ready.status, 'pdf-permission-ready');
+    assert.equal(ready.companyName, 'Synthetic Company');
+    assert.equal(ready.accountLast4, '0001');
+    assert.notEqual(p.call('pdf-saved').status, 'query-complete');
+    assert.equal(p.call('validate-pdf-download', { downloadUri: p.blob }).status, 'pdf-verified');
+});
+
+test('download permission rejects an account changed while the loading overlay was present', async t => {
+    const p = await dataPage();
+    t.after(() => p.w.close());
+    p.download();
+    p.d.body.insertAdjacentHTML('beforeend', '<div class="el-loading-mask"></div>');
+    p.anchor();
+    assert.equal(p.call('validate-pdf-permission').status, 'waiting');
+    p.select.$emit('input', ['synthetic-0002']);
+    p.d.querySelector('.el-loading-mask').remove();
+    assert.equal(p.call('validate-pdf-permission').status, 'failed');
+});
+
 test('confirmation is not download completion; wait for dialog closure and an owned PDF', async () => {
     const p = await dataPage();
     p.download();

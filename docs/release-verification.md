@@ -255,6 +255,29 @@ $env:NUGET_PACKAGES='D:\NuGetPackages'
 - `UsbWebLauncher.App.dll` SHA-256：`F06CE0A253FC2B6B45DBB09666F6527689F77C4D210FB736401A7ED28C41C1BE`。
 - `UsbWebLauncher.Windows.dll` SHA-256：`266FF49044D6E6EBD9756F92B42B8DEC65EF0A8F6395308D7B51361216E6C6E0`。
 - 无设备启动及正常关闭冒烟通过，退出码为 0。
+## 2026-11-30 PSBC acceptance and stable release
+
+The user confirmed acceptance of the current PSBC workflow and authorized a
+stable build and remote publication. The accepted local build is
+`artifacts/publish/win-x64-psbc-receipt-permission-20261130-v3`.
+It includes Excelsecu D080 USB Key detection and certificate correlation,
+trusted vendor PIN-dialog matching, redacted export diagnostics, and bounded
+receipt-download permission polling while the bank loading overlay settles.
+Permission still requires the expected origin, company and account identity;
+failure, cancellation and deadline expiry do not authorize downloads.
+
+Before release preparation, 2,533 non-hardware .NET tests and the browser
+JavaScript suite passed. The installed broker and accepted build passed the
+installer health check. User acceptance is not a clean-machine installer test
+and does not establish compatibility with every bank or USB Key model.
+
+The intended stable version is 1.1.42: release base 1.1.20 plus the next main
+workflow sequence 22. This remains above the earlier local 1.1.41 installer and
+the published 1.1.19 release. The local development version floor is 1.1.42.
+The official clean-checkout build reruns the automated release gates and
+records its source commit, payload validation and installer checksum.
+No credentials, downloaded bank documents or diagnostic logs are release inputs.
+
 ## 2026-10-16 Runtime lifecycle observation
 
 The bounded lifecycle harness is `tests/Smoke/ObservePublishedAppLifecycle.ps1`.

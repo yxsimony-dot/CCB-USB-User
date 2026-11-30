@@ -634,7 +634,7 @@ public sealed class LauncherProfileValidatorTests
             "input-id" => prompt with { InputControlId = 0 },
             "submit-class" => prompt with { SubmitWindowClass = string.Empty },
             "submit-id" => prompt with { SubmitControlId = 0 },
-            "same-id" => prompt with { SubmitControlId = 3005 },
+            "same-id" => prompt with { SubmitControlId = 1266 },
             _ => throw new ArgumentOutOfRangeException(nameof(difference))
         };
         var authentication = CreateValidPsbcAuthentication(enabled: true) with
@@ -744,18 +744,18 @@ public sealed class LauncherProfileValidatorTests
         CreateValidNativePrompt() with
         {
             PolicyId = "psbc-uk-password-v1",
-            WindowScope = NativePromptWindowScopes.TrustedClientStrictTopLevel,
+            WindowScope = NativePromptWindowScopes.TrustedPublisherStrictTopLevel,
             ProcessPath = string.Empty,
-            ProcessSha256 = "8B6FABDF9F4EBB331CB7325BB9947E4E3F9A2B5345602FEEACF277B1F9F355BE",
-            ProcessFileName = "msedgewebview2.exe",
-            PublisherCertificateThumbprint = "4028CAD637509D4744B17EC5B42AED8D7A31E6AF",
-            WindowTitle = "校验UK密码",
+            ProcessSha256 = "82819E262001C9D9C962EDE084C3E42187EDA1C7580027FBB2C2B545E3E248BC",
+            ProcessFileName = "EsPSBCUI.exe",
+            PublisherCertificateThumbprint = "3723D4D6F69F5999BC6216222A69886352EDBF75",
+            WindowTitle = "验证Ukey用户密码",
             WindowClass = "#32770",
             RequiredChildWindowClasses = [],
             TrustedRootWindowTitle = string.Empty,
             TrustedRootWindowClassPrefix = string.Empty,
             InputWindowClass = "Edit",
-            InputControlId = 3005,
+            InputControlId = 1266,
             SubmitWindowClass = "Button",
             SubmitControlId = 1
         };

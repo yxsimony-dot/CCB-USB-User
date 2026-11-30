@@ -173,6 +173,75 @@ public sealed class PsbcUsbKeyVendorProbeTests
     }
 
     [Fact]
+    public void Excelsecu_CurrentDeviceIdMatchesOnlyWholeUsbDevice()
+    {
+        var wholeDevice = Device(
+            @"USB\VID_1EA8&PID_D080\CURRENT-PSBC-KEY",
+            "USB Key");
+        var hidInterface = DeviceWithHardwareIds(
+            @"USB\VID_1EA8&PID_D080&MI_00\HID-INTERFACE",
+            [@"USB\VID_1EA8&PID_D080&MI_00"],
+            "USB Key");
+        var storageInterface = DeviceWithHardwareIds(
+            @"USB\VID_1EA8&PID_D080&MI_01\STORAGE-INTERFACE",
+            [@"USB\VID_1EA8&PID_D080&MI_01"],
+            "USB Key",
+            ["Usbdisk Composite Token USB Device"]);
+        var hidChild = DeviceWithHardwareIds(
+            @"HID\VID_1EA8&PID_D080&MI_00\HID-CHILD",
+            [@"HID\VID_1EA8&PID_D080&MI_00"],
+            "HID-compliant vendor-defined device");
+
+        Assert.True(PsbcUsbKeyMatcher.IsCandidate(
+            UsbKeyVendorFamily.Excelsecu,
+            wholeDevice));
+        Assert.False(PsbcUsbKeyMatcher.IsCandidate(
+            UsbKeyVendorFamily.Excelsecu,
+            hidInterface));
+        Assert.False(PsbcUsbKeyMatcher.IsCandidate(
+            UsbKeyVendorFamily.Excelsecu,
+            storageInterface));
+        Assert.False(PsbcUsbKeyMatcher.IsCandidate(
+            UsbKeyVendorFamily.Excelsecu,
+            hidChild));
+    }
+
+    [Fact]
+    public async Task Excelsecu_CurrentCapturedTopologyReturnsOneReadyKey()
+    {
+        UsbDeviceDescriptor[] devices =
+        [
+            Device(
+                @"USB\VID_1EA8&PID_D080\CURRENT-PSBC-KEY",
+                "USB Key"),
+            DeviceWithHardwareIds(
+                @"USB\VID_1EA8&PID_D080&MI_00\HID-INTERFACE",
+                [@"USB\VID_1EA8&PID_D080&MI_00"],
+                "USB Key"),
+            DeviceWithHardwareIds(
+                @"USB\VID_1EA8&PID_D080&MI_01\STORAGE-INTERFACE",
+                [@"USB\VID_1EA8&PID_D080&MI_01"],
+                "USB Key",
+                ["Usbdisk Composite Token USB Device"]),
+            DeviceWithHardwareIds(
+                @"HID\VID_1EA8&PID_D080&MI_00\HID-CHILD",
+                [@"HID\VID_1EA8&PID_D080&MI_00"],
+                "HID-compliant vendor-defined device")
+        ];
+        var environment = ProbeEnvironment.Ready("captured-excelsecu-token");
+
+        var result = await new ExcelsecuPsbcUsbKeyProbe().ProbeAsync(
+            devices,
+            environment);
+
+        Assert.Equal(UsbKeyDetectionStatus.Ready, result.Status);
+        Assert.Equal(UsbKeyVendorFamily.Excelsecu, result.VendorFamily);
+        Assert.Equal(devices[0].InstanceId, result.PhysicalInstanceId);
+        Assert.Equal("captured-excelsecu-token", result.TokenIdentity);
+        Assert.Equal(1, environment.TokenReadCount);
+    }
+
+    [Fact]
     public async Task Hdzb_ReportsStoppedServiceBeforeProviderChecks()
     {
         var environment = ProbeEnvironment.Ready() with
@@ -297,6 +366,19 @@ public sealed class PsbcUsbKeyVendorProbeTests
             volumeLabels ?? [],
             []);
     }
+
+    private static UsbDeviceDescriptor DeviceWithHardwareIds(
+        string instanceId,
+        IReadOnlyList<string> hardwareIds,
+        string description,
+        IReadOnlyList<string>? cdRomNames = null) =>
+        new(
+            instanceId,
+            hardwareIds,
+            description,
+            cdRomNames ?? [],
+            [],
+            []);
 
     private sealed record ProbeEnvironment(
         PsbcServiceState ServiceState,

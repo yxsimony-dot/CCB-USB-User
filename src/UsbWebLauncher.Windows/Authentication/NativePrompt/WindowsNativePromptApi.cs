@@ -550,14 +550,16 @@ internal sealed class WindowsNativePromptApi : IWindowsNativePromptApi
                 currentSessionId);
         }
 
-        if (IsTrustedClientStrictTopLevel(policy))
+        if (IsTrustedClientStrictTopLevel(policy) ||
+            IsTrustedPublisherStrictTopLevel(policy))
         {
-            return CaptureTrustedClientStrictTopLevelSnapshot(
+            return CaptureStrictTopLevelSnapshot(
                 windowHandle,
                 policy,
                 trustedClientProcessId,
                 currentUserSid,
-                currentSessionId);
+                currentSessionId,
+                requireTrustedClientParent: IsTrustedClientStrictTopLevel(policy));
         }
 
         if (IsTrustedClientTopLevel(policy))
@@ -885,16 +887,17 @@ internal sealed class WindowsNativePromptApi : IWindowsNativePromptApi
         }
     }
 
-    private static NativePromptWindowSnapshot? CaptureTrustedClientStrictTopLevelSnapshot(
+    private static NativePromptWindowSnapshot? CaptureStrictTopLevelSnapshot(
         IntPtr windowHandle,
         ClientCertificateNativePromptOptions policy,
         int trustedClientProcessId,
         string currentUserSid,
-        int currentSessionId)
+        int currentSessionId,
+        bool requireTrustedClientParent)
     {
         try
         {
-            if (trustedClientProcessId <= 0 ||
+            if ((requireTrustedClientParent && trustedClientProcessId <= 0) ||
                 windowHandle == IntPtr.Zero ||
                 GetAncestor(windowHandle, GetAncestorRoot) != windowHandle ||
                 !IsWindowVisible(windowHandle) ||
@@ -930,8 +933,6 @@ internal sealed class WindowsNativePromptApi : IWindowsNativePromptApi
                 inheritHandle: false,
                 nativeProcessId);
             if (process.IsInvalid ||
-                !TryGetParentProcessId(process, out var parentProcessId) ||
-                parentProcessId != trustedClientProcessId ||
                 !TryGetProcessPath(process, out var processPath) ||
                 !TryGetProcessSecurity(process, out var ownerSid, out var integrityRid) ||
                 !ProcessIdToSessionId(nativeProcessId, out var nativeSessionId) ||
@@ -940,6 +941,20 @@ internal sealed class WindowsNativePromptApi : IWindowsNativePromptApi
                 !TryVerifyAuthenticode(processPath, out var signerThumbprint))
             {
                 return null;
+            }
+
+            var parentProcessId = 0;
+            if (requireTrustedClientParent)
+            {
+                if (!TryGetParentProcessId(process, out parentProcessId) ||
+                    parentProcessId != trustedClientProcessId)
+                {
+                    return null;
+                }
+            }
+            else
+            {
+                _ = TryGetParentProcessId(process, out parentProcessId);
             }
 
             return new NativePromptWindowSnapshot(
@@ -1045,6 +1060,12 @@ internal sealed class WindowsNativePromptApi : IWindowsNativePromptApi
         string.Equals(
             policy.WindowScope,
             NativePromptWindowScopes.TrustedClientStrictTopLevel,
+            StringComparison.Ordinal);
+
+    private static bool IsTrustedPublisherStrictTopLevel(ClientCertificateNativePromptOptions policy) =>
+        string.Equals(
+            policy.WindowScope,
+            NativePromptWindowScopes.TrustedPublisherStrictTopLevel,
             StringComparison.Ordinal);
 
     private static bool TryGetCurrentIdentity(out string userSid, out int sessionId)

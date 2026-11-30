@@ -7,13 +7,13 @@
   ],
   "baseline": {
     "fileCount": 285,
-    "unpackedBytes": 275117613
+    "unpackedBytes": 275139128
   },
   "maximum": {
     "fileCount": 285,
-    "unpackedBytes": 275121194
+    "unpackedBytes": 275142709
   },
-  "rationale": "The 2026-11-13 stable 1.1.41 release retains the conventional self-contained win-x64 layout, required runtime, WebView2, extension, bank profiles, broker and installer, and the existing zh-Hans-only satellite policy. Compared with the measured normalized 1.1.36 payload (275,053,101 bytes), the fresh 1.1.41 payload adds exactly 64,512 bytes, entirely in UsbWebLauncher.App.dll (823,808 to 888,320 bytes). The changes include PSBC statement/receipt PDF exports, receipt confirmation acknowledgment, current-company detection and statement filename preview/copy. All other payload file sizes are unchanged. The file set remains exactly 285 files, with no new dependencies, downloaded banking data or diagnostic output in the payload. The measured baseline is 275,117,613 bytes; the existing 3,581-byte toolchain allowance is retained, giving a maximum of 275,121,194 bytes. Further growth requires an explicit reviewed update.",
+  "rationale": "The 2026-11-30 stable 1.1.42 release retains the conventional self-contained win-x64 layout, required runtime, WebView2, extension, bank profiles, broker and installer, and the existing zh-Hans-only satellite policy. A fresh 1.1.42 app and broker publish with installer metadata measures 275,139,128 bytes, 21,515 bytes above the 1.1.41 baseline. The accepted changes add Excelsecu PSBC USB Key and certificate matching, strictly bound vendor PIN-dialog support, redacted download diagnostics and bounded receipt permission polling. The file set remains exactly 285 files, with no new dependencies, downloaded banking data or diagnostic output in the payload. The existing 3,581-byte toolchain allowance is retained, giving a maximum of 275,142,709 bytes. Further growth requires an explicit reviewed update.",
   "reduction": {
     "unfilteredAppFileCount": 481,
     "acceptedAppFileCount": 277,

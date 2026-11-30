@@ -10,7 +10,6 @@ public sealed class PsbcClientCertificateCorrelationPolicyTests
     {
         UsbKeyVendorFamily.FeitianEnterSafe,
         UsbKeyVendorFamily.Hdzb,
-        UsbKeyVendorFamily.Excelsecu,
         UsbKeyVendorFamily.WatchData
     };
 
@@ -25,6 +24,40 @@ public sealed class PsbcClientCertificateCorrelationPolicyTests
         Assert.True(result.IsMatch);
         Assert.Equal(
             PsbcClientCertificateCorrelationStatus.Matched,
+            result.Status);
+    }
+
+    [Fact]
+    public void Correlate_MatchesSupportedExcelsecuProviderAndExactTokenContainer()
+    {
+        var result = Correlate(
+            ReadyKey(
+                "SYNTHETIC_EXCELSECU_CONTAINER",
+                UsbKeyVendorFamily.Excelsecu),
+            Candidate(
+                providerName: "Excelsecu eBank CSP for PSBC",
+                container: "SYNTHETIC_EXCELSECU_CONTAINER"));
+
+        Assert.True(result.IsMatch);
+        Assert.Equal(
+            PsbcClientCertificateCorrelationStatus.Matched,
+            result.Status);
+    }
+
+    [Theory]
+    [InlineData(UsbKeyVendorFamily.Tendyron, "Excelsecu eBank CSP for PSBC")]
+    [InlineData(UsbKeyVendorFamily.Excelsecu, "Tendyron OnKey193 CSP PSBC v1.0")]
+    public void Correlate_RejectsProviderFromAnotherSupportedVendor(
+        UsbKeyVendorFamily vendorFamily,
+        string providerName)
+    {
+        var result = Correlate(
+            ReadyKey("SYNTHETIC_PSBC_CONTAINER", vendorFamily),
+            Candidate(providerName: providerName));
+
+        Assert.False(result.IsMatch);
+        Assert.Equal(
+            PsbcClientCertificateCorrelationStatus.ProviderNameMismatch,
             result.Status);
     }
 

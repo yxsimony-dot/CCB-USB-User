@@ -232,6 +232,34 @@ public sealed class WpfPsbcStatementDownloadTests : IDisposable
     }
 
     [Fact]
+    public async Task DiagnosticsCoverDownloadOwnershipStateAndPublication()
+    {
+        var events = new List<string>();
+        var source = new Source();
+        await using var receiver = new WpfPsbcStatementDownload(
+            source,
+            StatementExportIdentity.CreatePsbcReceipt("Synthetic Company", "0001", 9),
+            directory,
+            (_, _) => Task.FromResult(true),
+            diagnostics: (eventName, _) => events.Add(eventName));
+        var args = source.Start(mime: "application/pdf");
+        await args.Deferral.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await File.WriteAllTextAsync(args.ResultFilePath, Pdf);
+        args.Operation.SetState(ReceiptDownloadState.Completed);
+
+        await receiver.WaitAsync(default);
+
+        Assert.Contains("psbc-download-listener-ready", events);
+        Assert.Contains("psbc-download-starting", events);
+        Assert.Contains("psbc-download-source-check", events);
+        Assert.Contains("psbc-download-file-check", events);
+        Assert.Contains("psbc-download-claimed", events);
+        Assert.Contains("psbc-download-state", events);
+        Assert.Contains("psbc-download-final-source-check", events);
+        Assert.Contains("psbc-download-published", events);
+    }
+
+    [Fact]
     public void OtherBankOrReceiptIdentityIsRejected()
     {
         foreach (var identity in new[] {
