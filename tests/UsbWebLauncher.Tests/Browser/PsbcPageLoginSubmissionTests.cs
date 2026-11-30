@@ -26,7 +26,8 @@ public sealed class PsbcPageLoginSubmissionTests
     {
         var input = new Input("empty", "pending", "filled");
         using var pin = ClientCertificatePin.CopyOf("Test123!".AsSpan());
-        Assert.Equal(CertificateLoginResult.Submitted, await Run(input, pin));
+        Assert.Equal(CertificateLoginResult.Submitted,
+            await Run(input, pin, acknowledgementTimeout: TimeSpan.FromSeconds(5)));
         Assert.Equal(1, input.Sends);
         Assert.Equal(1, input.Submits);
         Assert.Equal(1, input.Releases);
@@ -145,7 +146,8 @@ public sealed class PsbcPageLoginSubmissionTests
         var input = new Input("empty", "pending", "filled");
         var samples = new List<PsbcPageLoginDiagnostics.Sample>();
         using var pin = ClientCertificatePin.CopyOf("Test123!".AsSpan());
-        Assert.Equal(CertificateLoginResult.Submitted, await Run(input, pin, observe: samples.Add));
+        Assert.Equal(CertificateLoginResult.Submitted,
+            await Run(input, pin, observe: samples.Add, acknowledgementTimeout: TimeSpan.FromSeconds(5)));
         Assert.Contains(samples, x => x.Stage == "Activation" && x.Outcome == "Empty");
         Assert.Contains(samples, x => x.Stage == "Acceptance" && x.Outcome == "Partial");
         var complete = samples.FindIndex(x => x.Stage == "Acceptance" && x.Outcome == "Complete");
@@ -406,8 +408,10 @@ public sealed class PsbcPageLoginSubmissionTests
     }
 
     private static Task<CertificateLoginResult> Run(Input input, ClientCertificatePin pin,
-        CancellationToken token = default, Action<PsbcPageLoginDiagnostics.Sample>? observe = null) =>
-        PsbcPageLoginSubmission.RunAsync(input, pin, token, TimeSpan.FromMilliseconds(250), TimeSpan.Zero, observe);
+        CancellationToken token = default, Action<PsbcPageLoginDiagnostics.Sample>? observe = null,
+        TimeSpan? acknowledgementTimeout = null) =>
+        PsbcPageLoginSubmission.RunAsync(input, pin, token,
+            acknowledgementTimeout ?? TimeSpan.FromMilliseconds(250), TimeSpan.Zero, observe);
 
     private sealed class Input(params string[] statuses) : IPsbcPageLoginInput
     {

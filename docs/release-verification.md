@@ -271,9 +271,14 @@ JavaScript suite passed. The installed broker and accepted build passed the
 installer health check. User acceptance is not a clean-machine installer test
 and does not establish compatibility with every bank or USB Key model.
 
-The intended stable version is 1.1.42: release base 1.1.20 plus the next main
-workflow sequence 22. This remains above the earlier local 1.1.41 installer and
-the published 1.1.19 release. The local development version floor is 1.1.42.
+The intended stable version is 1.1.43: release base 1.1.20 plus main workflow
+sequence 23. This remains above the earlier local 1.1.41 installer and
+the published 1.1.19 release. The local development version floor is 1.1.43.
+The local 1.1.42 installer passed all release gates, but workflow 22 stopped
+before publication because a successful-login test used a 250 ms deadline on
+the shared runner. The two successful asynchronous acknowledgement tests now
+use the production 5-second allowance. Timeout tests keep their short deadlines;
+production behavior is unchanged.
 The official clean-checkout build reruns the automated release gates and
 records its source commit, payload validation and installer checksum.
 No credentials, downloaded bank documents or diagnostic logs are release inputs.
