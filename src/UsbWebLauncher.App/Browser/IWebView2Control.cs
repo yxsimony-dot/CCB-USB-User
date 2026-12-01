@@ -33,6 +33,14 @@ public sealed class WebNavigationStartingEventArgs(
 
     internal Task AuthenticationBindingTask => _authenticationBinding.Task.Unwrap();
 
+    internal bool AllowsPsbcContinuationReplacement { get; private set; }
+
+    internal void BindPsbcContinuation()
+    {
+        AllowsPsbcContinuationReplacement = true;
+        BindAuthentication(Task.CompletedTask);
+    }
+
     public void BindAuthentication(Task authenticationBinding)
     {
         ArgumentNullException.ThrowIfNull(authenticationBinding);

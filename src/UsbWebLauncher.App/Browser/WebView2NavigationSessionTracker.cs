@@ -52,9 +52,19 @@ internal sealed class WebView2NavigationSessionTracker : IDisposable
 
         lock (_sync)
         {
-            if (_disposed || _active is not null)
+            if (_disposed || navigationId <= 0)
             {
                 return false;
+            }
+
+            if (_active is not null)
+            {
+                // Only a host-approved PSBC continuation may overlap. Never move
+                // certificate deferrals or an already completing session to a new ID.
+                if (!_active.AllowsPsbcContinuationReplacement || _active.IsTerminal ||
+                    _active.InflightCertificateRequests != 0 || _active.NavigationId == navigationId)
+                    return false;
+                _active.Terminal.TrySetResult(false);
             }
 
             _active = new Session(authenticationBindingTask)
@@ -62,6 +72,15 @@ internal sealed class WebView2NavigationSessionTracker : IDisposable
                 NavigationId = navigationId
             };
             return true;
+        }
+    }
+
+    public void AllowPsbcContinuationReplacement(long navigationId)
+    {
+        lock (_sync)
+        {
+            if (!_disposed && _active?.NavigationId == navigationId && !_active.IsTerminal)
+                _active.AllowsPsbcContinuationReplacement = true;
         }
     }
 
@@ -174,6 +193,7 @@ internal sealed class WebView2NavigationSessionTracker : IDisposable
         public long? NavigationId { get; set; }
         public int InflightCertificateRequests { get; set; }
         public bool IsTerminal { get; set; }
+        public bool AllowsPsbcContinuationReplacement { get; set; }
         public TaskCompletionSource<bool> Terminal { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
     }

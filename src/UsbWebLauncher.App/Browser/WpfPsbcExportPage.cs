@@ -341,17 +341,26 @@ internal sealed class WpfPsbcExportPage(WebView2 browser)
             !Uri.TryCreate(core.Source, UriKind.Absolute, out var page) ||
             page.Scheme != "https" || page.Host != "corpebank.psbc.com" || page.Port != 443 ||
             page.UserInfo.Length != 0 || page.AbsolutePath != "/" || page.Query.Length != 0)
+        {
+            WriteNavigationDiagnostic(operation, "unsupported");
             return "unsupported";
+        }
         var request = JsonSerializer.Serialize(new
         {
             operation, runId, expiresAt = DateTimeOffset.UtcNow.AddSeconds(3).ToUnixTimeMilliseconds()
         });
         var json = await core.ExecuteScriptAsync("(" + Script + ")(" + request + ")").WaitAsync(token);
         using var parsed = JsonDocument.Parse(json);
-        return parsed.RootElement.ValueKind == JsonValueKind.Object &&
+        var result = parsed.RootElement.ValueKind == JsonValueKind.Object &&
             parsed.RootElement.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String
             ? status.GetString() ?? "failed" : "failed";
+        WriteNavigationDiagnostic(operation, result, parsed.RootElement.ValueKind == JsonValueKind.Object
+            ? ReadString(parsed.RootElement, "stage") : null);
+        return result;
     }
+
+    private static void WriteNavigationDiagnostic(string operation, string status, string? stage = null) =>
+        CertificateLoginDiagnostics.Write("psbc-export-navigation", new { operation, status, stage });
 
     private static string LoadScript(string name = "PsbcExportNavigation.js")
     {

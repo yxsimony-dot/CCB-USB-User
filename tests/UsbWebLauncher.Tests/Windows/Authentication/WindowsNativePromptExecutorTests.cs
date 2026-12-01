@@ -9,6 +9,162 @@ namespace UsbWebLauncher.Tests.Windows.Authentication;
 
 public sealed class WindowsNativePromptExecutorTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_PsbcReusedProcess_WaitsForEachDialogsHookBeforeSingleBatch(bool initiallyOn)
+    {
+        var first = NativePromptWindowMatcherTests.PsbcPublisherStrictTopLevelCandidate();
+        var second = first with
+        {
+            WindowHandle = new IntPtr(0x6200),
+            RootWindowHandle = new IntPtr(0x6200),
+            InputControlHandle = new IntPtr(0x6201),
+            SubmitControlHandle = new IntPtr(0x6202)
+        };
+        var native = new RecordingNativePromptApi { AutoProcessInput = false };
+        var clock = new RecordingExecutionClock();
+        var caps = new RecordingCapsLockApi(native) { CurrentState = initiallyOn };
+        var builder = new CapsAwareInputBuilder(native);
+        var executor = new WindowsNativePromptExecutor(native, clock, builder,
+            NoOpNativePromptExecutionDiagnostics.Instance, capsLockApi: caps);
+        var policy = NativePromptWindowMatcherTests.PsbcPublisherStrictTopLevelPolicy(timeoutMilliseconds: 2000);
+
+        foreach (var target in new[] { first, second })
+        {
+            native.SnapshotSequences.Enqueue([target]);
+            native.FreshSnapshot = target;
+            native.FallbackForegroundHandle = target.ForegroundWindowHandle;
+            native.CurrentInputCharacterCount = 0;
+            var dialogStarted = clock.Elapsed;
+            native.BeforeSendInput = () =>
+            {
+                Assert.True(clock.Elapsed - dialogStarted >= TimeSpan.FromMilliseconds(600));
+                // Simulate the secure Edit consuming a batch only after its hook refresh.
+                if (clock.Elapsed - dialogStarted >= TimeSpan.FromMilliseconds(500))
+                    native.CurrentInputCharacterCount = 6;
+            };
+            var allocator = new RecordingSecretBufferAllocator();
+            var result = await executor.ExecuteAsync(policy,
+                new ClearableSecretBuffer("ABC123".AsSpan(), allocator),
+                NativePromptWindowMatcherTests.TrustedClientProcessId);
+
+            Assert.Equal(ClientCertificateNativePromptStatus.Success, result.Status);
+            Assert.Equal(initiallyOn, caps.CurrentState);
+            new ExecutionObservation(result, allocator).AssertSecretCleared();
+            native.AssertInputArrayCleared();
+        }
+
+        Assert.Equal(2, native.SendInputCallCount);
+        Assert.Equal(2, native.SubmitActivationCount);
+        Assert.Equal(2, builder.PinnedBuildCalls);
+        Assert.Equal(0, builder.NormalBuildCalls);
+    }
+
+    [Theory]
+    [InlineData("foreground", ClientCertificateNativePromptStatus.FocusLost)]
+    [InlineData("input-focus", ClientCertificateNativePromptStatus.FocusLost)]
+    [InlineData("replaced", ClientCertificateNativePromptStatus.TargetMismatch)]
+    [InlineData("closed", ClientCertificateNativePromptStatus.TargetMismatch)]
+    [InlineData("user-input", ClientCertificateNativePromptStatus.TargetMismatch)]
+    [InlineData("ime", ClientCertificateNativePromptStatus.InputFailed)]
+    [InlineData("cancel", ClientCertificateNativePromptStatus.Cancelled)]
+    public async Task ExecuteAsync_PsbcReadinessChanges_AbortsWithoutTyping(
+        string change, ClientCertificateNativePromptStatus expected)
+    {
+        var target = NativePromptWindowMatcherTests.PsbcPublisherStrictTopLevelCandidate();
+        var native = new RecordingNativePromptApi
+        {
+            Snapshots = [target], FreshSnapshot = target, FallbackForegroundHandle = target.ForegroundWindowHandle
+        };
+        using var cancellation = new CancellationTokenSource();
+        var clock = new RecordingExecutionClock
+        {
+            AfterDelay = () =>
+            {
+                switch (change)
+                {
+                    case "foreground": native.FallbackForegroundHandle = new IntPtr(0x9999); break;
+                    case "input-focus": native.InputIsFocused = false; break;
+                    case "replaced": native.FreshSnapshot = target with { InputControlHandle = new IntPtr(0x9999) }; break;
+                    case "closed": native.FreshSnapshot = null; break;
+                    case "user-input": native.CurrentInputCharacterCount = 1; break;
+                    case "ime": native.InputMethodReadyResults.Enqueue(false); break;
+                    case "cancel": cancellation.Cancel(); break;
+                }
+            }
+        };
+        var diagnostics = new RecordingExecutionDiagnostics();
+        var result = await ExecuteAsync(native,
+            NativePromptWindowMatcherTests.PsbcPublisherStrictTopLevelPolicy(timeoutMilliseconds: 2000),
+            clock, cancellation.Token, secret: ['A', 'B', 'C', '1', '2', '3'],
+            inputBatchBuilder: new CapsAwareInputBuilder(native), diagnostics: diagnostics);
+
+        Assert.Equal(expected, result.Result.Status);
+        Assert.Equal(NativePromptExecutionStage.InputReadinessWait, Assert.Single(diagnostics.Observations).Stage);
+        Assert.Equal(0, native.SendInputCallCount);
+        Assert.Equal(0, native.SubmitActivationCount);
+        result.AssertSecretCleared();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PsbcReadinessDeadline_RestoresCapsWithoutTyping()
+    {
+        var target = NativePromptWindowMatcherTests.PsbcPublisherStrictTopLevelCandidate();
+        var native = new RecordingNativePromptApi
+        {
+            Snapshots = [target], FreshSnapshot = target, FallbackForegroundHandle = target.ForegroundWindowHandle
+        };
+        var caps = new RecordingCapsLockApi(native);
+        var clock = new RecordingExecutionClock();
+        var result = await ExecuteAsync(native,
+            NativePromptWindowMatcherTests.PsbcPublisherStrictTopLevelPolicy(timeoutMilliseconds: 300),
+            clock, secret: ['A', 'B', 'C', '1', '2', '3'],
+            inputBatchBuilder: new CapsAwareInputBuilder(native), capsLockApi: caps);
+
+        Assert.Equal(ClientCertificateNativePromptStatus.TimedOut, result.Result.Status);
+        Assert.Equal(TimeSpan.FromMilliseconds(300), clock.Elapsed);
+        Assert.Equal(new[] { true, false }, caps.DesiredStates);
+        Assert.False(caps.CurrentState);
+        Assert.Equal(0, native.SendInputCallCount);
+        Assert.Equal(0, native.SubmitActivationCount);
+        result.AssertSecretCleared();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_PsbcUnacknowledgedBatch_NeverRetriesOrSubmits()
+    {
+        var target = NativePromptWindowMatcherTests.PsbcPublisherStrictTopLevelCandidate();
+        var native = new RecordingNativePromptApi
+        {
+            Snapshots = [target], FreshSnapshot = target,
+            FallbackForegroundHandle = target.ForegroundWindowHandle, AutoProcessInput = false
+        };
+        var result = await ExecuteAsync(native,
+            NativePromptWindowMatcherTests.PsbcPublisherStrictTopLevelPolicy(timeoutMilliseconds: 800),
+            secret: ['1', '2', '3']);
+
+        Assert.Equal(ClientCertificateNativePromptStatus.TimedOut, result.Result.Status);
+        Assert.Equal(1, native.SendInputCallCount);
+        Assert.Equal(0, native.SubmitActivationCount);
+        native.AssertInputArrayCleared();
+        result.AssertSecretCleared();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_OtherVendor_DoesNotAddPsbcReadinessDelay()
+    {
+        var native = TypingNative();
+        var clock = new RecordingExecutionClock();
+        var result = await ExecuteAsync(native, NativePromptWindowMatcherTests.DescendantPolicy(),
+            clock, secret: ['1', '2', '3']);
+
+        Assert.Equal(ClientCertificateNativePromptStatus.Success, result.Result.Status);
+        Assert.Equal(TimeSpan.Zero, clock.Elapsed);
+        Assert.Equal(1, native.SendInputCallCount);
+        result.AssertSecretCleared();
+    }
+
     [Fact]
     public void InputBatchBuilder_PinnedCapsOnIgnoresBrokerCapsOffAndEmitsUppercaseWithoutShift()
     {
@@ -1519,6 +1675,8 @@ public sealed class WindowsNativePromptExecutorTests
 
         public bool ThrowOnSendInput { get; set; }
 
+        public Action? BeforeSendInput { get; set; }
+
         public bool ThrowOnEnumeration { get; set; }
 
         public int EnumerationCount { get; private set; }
@@ -1605,6 +1763,7 @@ public sealed class WindowsNativePromptExecutorTests
 
         public uint SendInput(NativePromptInput[] inputs)
         {
+            BeforeSendInput?.Invoke();
             Operations.Add("send-input");
             SendInputCallCount++;
             ObservedInputReference = inputs;

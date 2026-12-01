@@ -386,19 +386,22 @@ public sealed class WebView2BrowserHost :
 
         if (active?.HasPsbcContinuation == true)
         {
-            if (active.TryBindPsbcContinuation(eventArgs))
+            if (active.TryBindPsbcContinuation(eventArgs, out var rejectionReason))
             {
                 // Preserve the original attempt and its one-shot certificate/PIN budget.
-                eventArgs.BindAuthentication(Task.CompletedTask);
+                eventArgs.BindPsbcContinuation();
                 CertificateLoginDiagnostics.Write("psbc-continuation-started",
-                    new { navigationId = eventArgs.NavigationId });
+                    new { navigationId = eventArgs.NavigationId, isUserInitiated = eventArgs.IsUserInitiated });
             }
             else
             {
                 eventArgs.BindAuthentication(Task.FromException(
                     new InvalidOperationException("The PSBC continuation was not allowed.")));
+                CertificateLoginDiagnostics.Write("psbc-continuation-rejected",
+                    new { navigationId = eventArgs.NavigationId,
+                        isUserInitiated = eventArgs.IsUserInitiated, reason = rejectionReason });
                 Observe(FailPsbcContinuationAsync(active,
-                    "邮储页面返回 HTTP 412，后续跳转不符合本轮自动跳转条件。"));
+                    "邮储页面返回 HTTP 412，后续跳转不符合本轮认证继续条件。"));
             }
             return;
         }
@@ -512,7 +515,7 @@ public sealed class WebView2BrowserHost :
         catch (TimeoutException)
         {
             await FailPsbcContinuationAsync(operation,
-                "邮储页面返回 HTTP 412，等待后续自动跳转超时。").ConfigureAwait(false);
+                "邮储页面返回 HTTP 412，等待后续跳转超时。").ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (_lifetimeCancellation.IsCancellationRequested) { }
     }
@@ -762,6 +765,7 @@ public sealed class WebView2BrowserHost :
         private bool _psbcContinuation;
         private bool _awaitingContinuationStart;
         private bool _continuationEnded;
+        private readonly HashSet<long> _continuationNavigationIds = [];
 
         public TaskCompletionSource Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -790,24 +794,39 @@ public sealed class WebView2BrowserHost :
                     return false;
                 _psbcContinuation = true;
                 _awaitingContinuationStart = true;
+                _continuationNavigationIds.Add(response.NavigationId);
                 return true;
             }
         }
 
-        public bool TryBindPsbcContinuation(WebNavigationStartingEventArgs start)
+        public bool TryBindPsbcContinuation(
+            WebNavigationStartingEventArgs start, out string? rejectionReason)
         {
             lock (_sync)
             {
-                if (!_awaitingContinuationStart || _continuationEnded ||
-                    _authenticationTerminal || Cancellation.IsCancellationRequested || start.IsUserInitiated ||
-                    start.NavigationId <= 0 || start.NavigationId == _navigationId ||
-                    !PsbcNavigationContinuation.IsBankOrigin(start.TargetUri))
-                    return false;
+                rejectionReason = GetPsbcContinuationRejectionReason(start);
+                if (rejectionReason is not null) return false;
+                // A same-origin click or reload can supersede a still-loading bank
+                // document. Its gesture flag does not authorize another certificate/PIN.
+                _continuationNavigationIds.Add(start.NavigationId);
                 _awaitingContinuationStart = false;
                 _navigationId = start.NavigationId;
                 _navigationTerminal = false;
                 return true;
             }
+        }
+
+        private string? GetPsbcContinuationRejectionReason(WebNavigationStartingEventArgs start)
+        {
+            if (!_psbcContinuation) return "not-in-continuation";
+            if (_continuationEnded) return "continuation-ended";
+            if (_authenticationTerminal) return "authentication-ended";
+            if (Cancellation.IsCancellationRequested) return "cancelled";
+            if (!_awaitingContinuationStart && _navigationTerminal) return "navigation-completed";
+            if (start.NavigationId <= 0) return "invalid-navigation-id";
+            if (!PsbcNavigationContinuation.IsBankOrigin(start.TargetUri)) return "foreign-origin";
+            if (_continuationNavigationIds.Contains(start.NavigationId)) return "reused-navigation-id";
+            return null;
         }
 
         public bool TryEndPsbcContinuation()

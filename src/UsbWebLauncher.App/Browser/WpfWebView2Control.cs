@@ -480,6 +480,8 @@ public sealed class WpfWebView2Control : IWebView2Control, IAsyncDisposable
         if (_browserCapabilities.EnablePsbcClientCertificateHandling)
             CertificateLoginDiagnostics.Write("psbc-navigation-started",
                 new { navigationId, isRedirect = eventArgs.IsRedirected,
+                    isUserInitiated = eventArgs.IsUserInitiated,
+                    navigationKind = eventArgs.NavigationKind.ToString(),
                     isPsbcOrigin = PsbcNavigationContinuation.IsBankOrigin(_navigationTarget) });
         var pending = _pendingNavigationStart;
         _pendingNavigationStart = null;
@@ -518,6 +520,8 @@ public sealed class WpfWebView2Control : IWebView2Control, IAsyncDisposable
         finally
         {
             navigationStarting.CompleteWithoutAuthenticationBinding();
+            if (navigationStarting.AllowsPsbcContinuationReplacement)
+                _navigationSessions.AllowPsbcContinuationReplacement(navigationId);
         }
     }
 
@@ -577,8 +581,10 @@ public sealed class WpfWebView2Control : IWebView2Control, IAsyncDisposable
             // Its controller events are serialized on this UI thread, so a request
             // belonging to this navigation must enter before its NavigationCompleted.
             // Holding this terminal until all entered deferrals finish makes the
-            // single-active-session attribution provable. Requests arriving after
-            // terminal begins or between sessions are denied below.
+            // single-active-session attribution provable. A host-approved PSBC
+            // continuation can replace a session only with no outstanding deferrals;
+            // the host denies any further certificate request in that attempt.
+            // Requests after terminal begins or between sessions are denied below.
             if (await _navigationSessions.CompleteNavigationAsync(navigationId))
             {
                 NavigationCompleted?.Invoke(

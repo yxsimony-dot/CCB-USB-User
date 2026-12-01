@@ -93,7 +93,8 @@ internal enum NativePromptExecutionStage
     Cancelled,
     UnexpectedFailure,
     ModifierProcessingWait,
-    CharacterProcessingWait
+    CharacterProcessingWait,
+    InputReadinessWait
 }
 
 internal readonly record struct NativePromptExecutionObservation(

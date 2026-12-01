@@ -22,6 +22,9 @@ function page(hash = '#/workbench') {
         { url: 'https://corpebank.psbc.com/' + hash, runScripts: 'outside-only', pretendToBeVisual: true });
     const w = dom.window, d = w.document;
     w.HTMLElement.prototype.getClientRects = function () { return [{ width: 100, height: 30 }]; };
+    w.HTMLElement.prototype.getBoundingClientRect = function () {
+        return { left: 0, top: 0, right: 100, bottom: 30, width: 100, height: 30 };
+    };
     const clicks = [];
     for (const id of ['home', 'accounts', 'details', 'advanced', 'query', 'download', 'bottom-home'])
         d.getElementById(id).addEventListener('click', () => clicks.push(id));
@@ -40,6 +43,35 @@ function page(hash = '#/workbench') {
             d.getElementById('home').classList.add('is-active');
         }
     };
+}
+
+function bounds(element, left, top, right, bottom) {
+    element.getBoundingClientRect = () => ({
+        left, top, right, bottom, width: right - left, height: bottom - top
+    });
+}
+
+function paginatedAccounts(p, overflow = 'hidden') {
+    const header = p.d.querySelector('.menu-header-div-new');
+    const wrap = p.d.createElement('div');
+    wrap.className = 'ui-menu-pages-wrap';
+    wrap.style.overflowX = overflow;
+    bounds(wrap, 0, 0, 600, 40);
+    header.append(wrap);
+    const first = p.d.createElement('div');
+    const second = p.d.createElement('div');
+    first.className = second.className = 'ui-menu-content';
+    wrap.append(first, second);
+    const account = p.d.getElementById('accounts');
+    const duplicate = account.cloneNode(true);
+    duplicate.id = 'off-page-accounts';
+    duplicate.addEventListener('mouseenter', () => p.clicks.push('hover-off-page'));
+    first.append(account);
+    second.append(duplicate);
+    bounds(account, 180, 10, 260, 30);
+    // Still inside the document viewport, but outside the menu's clipping area.
+    bounds(duplicate, 610, 10, 690, 30);
+    return { wrap, account, duplicate };
 }
 
 function openHome(p) {
@@ -84,6 +116,106 @@ test('top home then account hover then exact detail menu; no query or download',
     assert.deepEqual(p.clicks, ['home', 'hover-accounts', 'details']);
     assert.equal(p.call('dispose'), 'disposed');
     assert.deepEqual(p.clicks, ['home', 'hover-accounts', 'details']);
+});
+
+test('account menu replacement is re-hovered before opening exact detail entry', () => {
+    const p = page();
+    openHome(p);
+    assert.equal(p.call('open-details'), 'waiting');
+
+    const panel = p.d.querySelector('.ui-submenu-popover-new');
+    panel.classList.remove('visible');
+    panel.style.display = 'none';
+    const replacement = p.d.getElementById('accounts').cloneNode(true);
+    replacement.addEventListener('mouseenter', () => {
+        p.clicks.push('hover-replacement');
+        panel.classList.add('visible');
+        panel.style.display = '';
+    });
+    p.d.getElementById('accounts').replaceWith(replacement);
+
+    assert.equal(p.call('open-details'), 'waiting');
+    assert.equal(p.call('open-details'), 'waiting');
+    assert.deepEqual(p.clicks, ['home', 'hover-accounts', 'hover-replacement', 'details']);
+});
+
+for (const overflow of ['hidden', 'clip', 'auto', 'scroll']) {
+    test(`paginated account menu ignores a duplicate clipped by overflow ${overflow}`, () => {
+        const p = page();
+        paginatedAccounts(p, overflow);
+        openHome(p);
+        assert.equal(p.call('open-details'), 'waiting');
+        assert.equal(p.call('open-details'), 'waiting');
+        p.w.location.hash = detailsRoute;
+        assert.equal(p.call('open-details'), 'details-ready');
+        assert.deepEqual(p.clicks, ['home', 'hover-accounts', 'details']);
+    });
+}
+
+test('paginated account menu also opens exact receipt entry', () => {
+    const p = page();
+    paginatedAccounts(p);
+    const group = p.d.createElement('div');
+    group.innerHTML = '<div class="ui-submenu-item ui-submenu-up"><span>电子回单</span></div>' +
+        '<div class="ui-submenu-item" id="receipts"><span>电子回单打印</span></div>';
+    p.d.querySelector('.ui-submenu-list').append(group);
+    p.d.getElementById('receipts').onclick = () => {
+        p.clicks.push('receipts');
+        p.w.location.hash = '#/eBank/AccManage/ElectReceipt/ERetOrderPrint';
+    };
+    openHome(p);
+    assert.equal(p.call('open-receipts'), 'waiting');
+    assert.equal(p.call('open-receipts'), 'waiting');
+    assert.equal(p.call('open-receipts'), 'receipts-ready');
+    assert.deepEqual(p.clicks, ['home', 'hover-accounts', 'receipts']);
+});
+
+test('two actually visible account entries still fail closed', () => {
+    const p = page();
+    const { duplicate } = paginatedAccounts(p);
+    bounds(duplicate, 300, 10, 380, 30);
+    openHome(p);
+    assert.equal(p.call('open-details'), 'ambiguous');
+    assert.deepEqual(p.clicks, ['home']);
+});
+
+test('account copies outside the browser viewport do not count', () => {
+    const p = page();
+    const { wrap, duplicate } = paginatedAccounts(p, 'visible');
+    bounds(wrap, 0, 0, 3000, 40);
+    bounds(duplicate, p.w.innerWidth, 10, p.w.innerWidth + 80, 30);
+    openHome(p);
+    assert.equal(p.call('open-details'), 'waiting');
+    assert.deepEqual(p.clicks, ['home', 'hover-accounts']);
+});
+
+test('vertical clipping excludes an off-page account copy', () => {
+    const p = page();
+    const { wrap, duplicate } = paginatedAccounts(p, 'visible');
+    wrap.style.overflowY = 'hidden';
+    bounds(duplicate, 180, 40, 260, 60);
+    openHome(p);
+    assert.equal(p.call('open-details'), 'waiting');
+    assert.deepEqual(p.clicks, ['home', 'hover-accounts']);
+});
+
+test('clipped home copy cannot make the top home ambiguous', () => {
+    const p = page();
+    const { wrap } = paginatedAccounts(p);
+    const duplicate = p.d.getElementById('home').cloneNode(true);
+    wrap.append(duplicate);
+    bounds(duplicate, 610, 10, 690, 30);
+    openHome(p);
+    assert.deepEqual(p.clicks, ['home']);
+});
+
+test('only clipped account entries wait without hovering any entry', () => {
+    const p = page();
+    const { account } = paginatedAccounts(p);
+    bounds(account, -100, 10, 0, 30);
+    openHome(p);
+    assert.equal(p.call('open-details'), 'waiting');
+    assert.deepEqual(p.clicks, ['home']);
 });
 
 test('already home still clicks the top home once', () => {

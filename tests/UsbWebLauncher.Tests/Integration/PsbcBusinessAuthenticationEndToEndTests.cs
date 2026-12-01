@@ -12,13 +12,22 @@ public sealed class PsbcBusinessAuthenticationEndToEndTests
     private static readonly Uri Target = new("https://corpebank.psbc.com/#/login");
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Http412ThenAutomatic200_ShowsPageWithoutRepeatingPin(bool storedPin)
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    public async Task Http412ThenSameOrigin200_ShowsPageWithoutRepeatingPin(
+        bool storedPin, bool overlapping, bool userInitiated)
     {
         await using var harness = await Harness.CreateAsync(
             keyInitiallyPresent: true, hasStoredCredential: storedPin);
         harness.Control.Use412Continuation = true;
+        harness.Control.OverlapContinuation = overlapping;
+        harness.Control.UserInitiatedContinuation = userInitiated;
         await harness.Launcher.StartAsync();
         await harness.ManualGate.AllowBusinessAsync();
         var opening = harness.Launcher.ResumeNavigationAfterAuthenticationSetupAsync();
@@ -542,6 +551,8 @@ public sealed class PsbcBusinessAuthenticationEndToEndTests
         public int CertificateRequestCount { get; private set; }
         public int SelectionCommitCount { get; private set; }
         public bool Use412Continuation { get; set; }
+        public bool OverlapContinuation { get; set; }
+        public bool UserInitiatedContinuation { get; set; }
         public bool IsDisposed { get; private set; }
         public TaskCompletionSource Response412Published { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -592,11 +603,30 @@ public sealed class PsbcBusinessAuthenticationEndToEndTests
                 Response412Published.TrySetResult();
                 await ContinueAfter412.Task;
                 if (IsDisposed) return;
+                using var sessions = new WebView2NavigationSessionTracker();
                 var nextId = Interlocked.Increment(ref _nextNavigationId);
-                var start = new WebNavigationStartingEventArgs(nextId, false, Target);
+                var start = new WebNavigationStartingEventArgs(
+                    nextId, !OverlapContinuation && UserInitiatedContinuation, Target);
+                Assert.True(sessions.TryBeginUntrackedNavigation(nextId, start.AuthenticationBindingTask));
                 NavigationStarting?.Invoke(this, start);
                 start.CompleteWithoutAuthenticationBinding();
                 await start.AuthenticationBindingTask;
+                if (start.AllowsPsbcContinuationReplacement)
+                    sessions.AllowPsbcContinuationReplacement(nextId);
+                if (OverlapContinuation)
+                {
+                    var replacementId = Interlocked.Increment(ref _nextNavigationId);
+                    var replacement = new WebNavigationStartingEventArgs(
+                        replacementId, UserInitiatedContinuation, Target);
+                    Assert.True(sessions.TryBeginUntrackedNavigation(
+                        replacementId, replacement.AuthenticationBindingTask));
+                    NavigationStarting?.Invoke(this, replacement);
+                    replacement.CompleteWithoutAuthenticationBinding();
+                    await replacement.AuthenticationBindingTask;
+                    Assert.False(await sessions.CompleteNavigationAsync(nextId));
+                    nextId = replacementId;
+                }
+                Assert.True(await sessions.CompleteNavigationAsync(nextId));
                 NavigationCompleted?.Invoke(this, new(nextId, true, "Unknown", 200, Target));
                 return;
             }

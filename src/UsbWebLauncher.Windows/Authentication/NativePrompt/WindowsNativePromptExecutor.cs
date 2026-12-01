@@ -277,6 +277,7 @@ internal sealed class WindowsNativePromptExecutor : INativePromptExecutor
 {
     private static readonly TimeSpan WindowPollInterval = TimeSpan.FromMilliseconds(10);
     private static readonly TimeSpan ForegroundActivationTimeout = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan PsbcInputHookSettleTime = TimeSpan.FromMilliseconds(600);
     private readonly IWindowsNativePromptApi _native;
     private readonly INativePromptExecutionClock _clock;
     private readonly INativePromptInputBatchBuilder _inputBatchBuilder;
@@ -693,13 +694,27 @@ internal sealed class WindowsNativePromptExecutor : INativePromptExecutor
                         TargetStillMatches(requireInputFocus: true), out originalCapsLock))
                 return new(ClientCertificateNativePromptStatus.InputFailed, NativePromptExecutionStage.InputSend);
 
+            if (RequiresPsbcInputHookWait(policy))
+            {
+                setCurrentStage(NativePromptExecutionStage.InputReadinessWait);
+                var readinessFailure = await WaitForPsbcInputHookAsync(
+                    policy, fresh, trustedClientProcessId, started, timeout, cancellationToken).ConfigureAwait(false);
+                if (readinessFailure is { } status)
+                    return new(status, NativePromptExecutionStage.InputReadinessWait);
+            }
+
+            setCurrentStage(NativePromptExecutionStage.InputSend);
             cancellationToken.ThrowIfCancellationRequested();
             if (HasTimedOut(started, timeout))
                 return new(ClientCertificateNativePromptStatus.TimedOut, NativePromptExecutionStage.InputSend);
-            if (pinCapsLock && !TargetStillMatches(requireInputFocus: true))
+            if ((pinCapsLock || RequiresPsbcInputHookWait(policy)) && !TargetStillMatches(requireInputFocus: true))
                 return new(ClientCertificateNativePromptStatus.FocusLost, NativePromptExecutionStage.InputSend);
-            if (pinCapsLock && !_capsLockApi.AreModifiersReleased())
+            if ((pinCapsLock || RequiresPsbcInputHookWait(policy)) && !_capsLockApi.AreModifiersReleased())
                 return new(ClientCertificateNativePromptStatus.InputFailed, NativePromptExecutionStage.InputSend);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (HasTimedOut(started, timeout))
+                return new(ClientCertificateNativePromptStatus.TimedOut, NativePromptExecutionStage.InputSend);
 
             // Retain the proven single batch. No thread attachment spans character
             // input or its count acknowledgement in the vendor secure control.
@@ -832,6 +847,55 @@ internal sealed class WindowsNativePromptExecutor : INativePromptExecutor
             : new(
                 ClientCertificateNativePromptStatus.InputFailed,
                 NativePromptExecutionStage.SubmitActivation);
+    }
+
+    private static bool RequiresPsbcInputHookWait(ClientCertificateNativePromptOptions policy) =>
+        policy.WindowScope == NativePromptWindowScopes.TrustedPublisherStrictTopLevel &&
+        string.Equals(policy.ProcessFileName, "EsPSBCUI.exe", StringComparison.OrdinalIgnoreCase) &&
+        policy.InputControlId == 1266;
+
+    private async ValueTask<ClientCertificateNativePromptStatus?> WaitForPsbcInputHookAsync(
+        ClientCertificateNativePromptOptions policy,
+        NativePromptWindowSnapshot selected,
+        int trustedClientProcessId,
+        long started,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        // EsPSBCUI refreshes its keyboard hook on a 500 ms timer. A reused process
+        // can expose a new focused Edit before the hook has moved to its thread.
+        // Allow a refresh on every dialog, not once per process. No input queue
+        // attachment or character input spans this wait; it is not an input retry.
+        var settleStarted = _clock.GetTimestamp();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (HasTimedOut(started, timeout))
+                return ClientCertificateNativePromptStatus.TimedOut;
+            var current = _native.CaptureWindowSnapshot(selected.WindowHandle, policy, trustedClientProcessId);
+            if (current is null ||
+                !NativePromptWindowMatcher.IsMatch(policy, current, trustedClientProcessId) ||
+                !NativePromptWindowMatcher.HasSameIdentity(policy, selected, current))
+                return ClientCertificateNativePromptStatus.TargetMismatch;
+            if (_native.GetForegroundWindow() != selected.ForegroundWindowHandle ||
+                !_native.IsInputControlFocused(current))
+                return ClientCertificateNativePromptStatus.FocusLost;
+            if (!_native.TryGetInputCharacterCount(current, out var count) || count != 0)
+                return ClientCertificateNativePromptStatus.TargetMismatch;
+            if (!_native.IsInputMethodReady(current))
+                return ClientCertificateNativePromptStatus.InputFailed;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (HasTimedOut(started, timeout))
+                return ClientCertificateNativePromptStatus.TimedOut;
+            var settleRemaining = PsbcInputHookSettleTime - _clock.GetElapsedTime(settleStarted);
+            if (settleRemaining <= TimeSpan.Zero)
+                return null;
+            var remaining = timeout - _clock.GetElapsedTime(started);
+            var delay = remaining < settleRemaining ? remaining : settleRemaining;
+            await _clock.DelayAsync(delay < WindowPollInterval ? delay : WindowPollInterval,
+                cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private bool HasTimedOut(long started, TimeSpan timeout) =>
