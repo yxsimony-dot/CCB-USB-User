@@ -20,7 +20,8 @@ public static class StatementDownloadPolicy
         IsResultPage(origin, target) && IsSourcePage(origin, source);
 
     public static bool IsResultPage(string origin, string? raw) => SameOrigin(origin, raw, out var uri) &&
-        Regex.IsMatch(uri!.AbsolutePath, @"\A/NCCB/NECV6B2BMainPlat_[0-9]+_LH\z", RegexOptions.CultureInvariant);
+        // CCB statement attachments can use either the LH or FW endpoint.
+        Regex.IsMatch(uri!.AbsolutePath, @"\A/NCCB/NECV6B2BMainPlat_[0-9]+_(?:LH|FW)\z", RegexOptions.CultureInvariant);
 
     public static bool IsSourcePage(string origin, string? raw) => SameOrigin(origin, raw, out var uri) &&
         Regex.IsMatch(uri!.AbsolutePath, @"\A/NCCB/NECV6B2BMainPlat_[0-9]+_(?:LH|FW)\z", RegexOptions.CultureInvariant);

@@ -60,12 +60,44 @@ public sealed class StatementDownloadPolicyTests
     [InlineData("08")]
     [InlineData("09")]
     [InlineData("12")]
-    public void FwResultFrameCanOpenLhPrintEndpointButCannotBePrintTarget(string version)
+    public void FwResultFrameCanOpenEitherStatementDownloadEndpoint(string version)
     {
         var print = Origin + "/NCCB/NECV6B2BMainPlat_" + version + "_LH";
         var source = Origin + "/NCCB/NECV6B2BMainPlat_" + version + "_FW";
         Assert.True(StatementDownloadPolicy.IsExpectedWindow(Origin, print, source));
-        Assert.False(StatementDownloadPolicy.IsExpectedWindow(Origin, source, print));
+        Assert.True(StatementDownloadPolicy.IsExpectedWindow(Origin, source, source));
+        Assert.True(StatementDownloadPolicy.IsExpectedWindow(Origin, source, print));
+    }
+
+    [Theory]
+    [InlineData("https://b2b3.ccb.com")]
+    [InlineData("https://xc.b2b3.ccb.com")]
+    public void FwStatementAttachmentIsOwnedOnBothSupportedBankOrigins(string origin)
+    {
+        var endpoint = origin + "/NCCB/NECV6B2BMainPlat_08_FW";
+        Assert.True(StatementDownloadPolicy.IsExpectedWindow(origin, endpoint + "?download=synthetic", endpoint));
+        Assert.True(StatementDownloadPolicy.IsPdf(origin, endpoint, "application/pdf"));
+        Assert.True(StatementDownloadPolicy.IsPdf(origin, endpoint, "application/octet-stream", "statement.pdf"));
+        Assert.False(StatementDownloadPolicy.IsPdf(origin, endpoint, "text/html", "statement.pdf"));
+    }
+
+    [Theory]
+    [InlineData(Origin + "/NCCB/NECV6B2BMainPlat__FW")]
+    [InlineData(Origin + "/NCCB/NECV6B2BMainPlat_test_FW")]
+    [InlineData(Origin + "/NCCB/NECV6B2BMainPlat_08_FW/extra")]
+    [InlineData(Origin + "/NCCB/NECV6B2BMainPlat_08_FW_extra")]
+    [InlineData(Origin + "/NCCB/NECV6B2BMainPlat_08_XX")]
+    [InlineData("https://xc.b2b3.ccb.com/NCCB/NECV6B2BMainPlat_08_FW")]
+    [InlineData("https://b2b3.ccb.com.evil.test/NCCB/NECV6B2BMainPlat_08_FW")]
+    [InlineData("https://user@b2b3.ccb.com/NCCB/NECV6B2BMainPlat_08_FW")]
+    [InlineData("https://b2b3.ccb.com:444/NCCB/NECV6B2BMainPlat_08_FW")]
+    [InlineData("http://b2b3.ccb.com/NCCB/NECV6B2BMainPlat_08_FW")]
+    [InlineData("about:blank")]
+    public void FwCompatibilityDoesNotAcceptOtherOriginsOrUnrecognizedRoutes(string otherPage)
+    {
+        var endpoint = Origin + "/NCCB/NECV6B2BMainPlat_08_FW";
+        Assert.False(StatementDownloadPolicy.IsExpectedWindow(Origin, otherPage, endpoint));
+        Assert.False(StatementDownloadPolicy.IsExpectedWindow(Origin, endpoint, otherPage));
     }
 
     [Theory]

@@ -6,19 +6,24 @@ public sealed class WpfReceiptDownloadTests : IDisposable
 {
     private const string Origin = "https://b2b3.ccb.com";
     private const string Endpoint = Origin + "/NCCB/NECV6FileDownload_09_LH";
+    private const string BareEndpoint = Origin + "/NCCB/NECV6FileDownload_08";
     private const string Pdf = "%PDF-1.7\noriginal bank receipt\n%%EOF";
     private readonly string directory = Path.Combine(Path.GetTempPath(), "receipt-download-tests", Guid.NewGuid().ToString("N"));
 
     public WpfReceiptDownloadTests() => Directory.CreateDirectory(directory);
 
-    [Fact]
-    public async Task DefersDownloadUntilSourceConfirmsRunThenPublishesOnlyAfterCompletion()
+    [Theory]
+    [InlineData(Origin, Endpoint)]
+    [InlineData(Origin, BareEndpoint)]
+    [InlineData("https://xc.b2b3.ccb.com", "https://xc.b2b3.ccb.com/NCCB/NECV6FileDownload_08")]
+    [InlineData("https://xc.b2b3.ccb.com", "https://xc.b2b3.ccb.com/NCCB/NECV6FileDownload_08_LH")]
+    public async Task DefersDownloadUntilSourceConfirmsRunThenPublishesOnlyAfterCompletion(string origin, string endpoint)
     {
         var source = new Source();
         var confirmation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         string? verifiedRun = null;
-        await using var receiver = Create(source, (run, _) => { verifiedRun = run; return confirmation.Task; });
-        var args = source.Start();
+        await using var receiver = Create(source, (run, _) => { verifiedRun = run; return confirmation.Task; }, origin);
+        var args = source.Start(uri: endpoint);
         Assert.Equal("run-one", verifiedRun);
         Assert.False(args.Handled);
         Assert.False(args.Deferral.Task.IsCompleted);
@@ -87,19 +92,21 @@ public sealed class WpfReceiptDownloadTests : IDisposable
         Assert.Empty(Directory.GetFiles(directory));
     }
 
-    [Fact]
-    public async Task MatchingEndpointFromUnverifiedSourceIsNotClaimedAndDoesNotBlockLaterOwnDownload()
+    [Theory]
+    [InlineData(Endpoint)]
+    [InlineData(BareEndpoint)]
+    public async Task MatchingEndpointFromUnverifiedSourceIsNotClaimedAndDoesNotBlockLaterOwnDownload(string endpoint)
     {
         var source = new Source();
         var verify = false;
         await using var receiver = Create(source, (_, _) => Task.FromResult(verify));
-        var unrelated = source.Start();
+        var unrelated = source.Start(uri: endpoint);
         await unrelated.Deferral.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.False(unrelated.Handled);
         Assert.False(unrelated.Cancel);
         Assert.Equal("bank-receipt.pdf", unrelated.ResultFilePath);
         verify = true;
-        var owned = source.Start();
+        var owned = source.Start(uri: endpoint);
         await owned.Deferral.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.True(owned.Handled);
     }
@@ -118,12 +125,14 @@ public sealed class WpfReceiptDownloadTests : IDisposable
         Assert.Equal(0, second.DeferralsTaken);
     }
 
-    [Fact]
-    public async Task VerifiedNonPdfFailsWithoutPublishing()
+    [Theory]
+    [InlineData(Endpoint)]
+    [InlineData(BareEndpoint)]
+    public async Task VerifiedNonPdfFailsWithoutPublishing(string endpoint)
     {
         var source = new Source();
         await using var receiver = Create(source);
-        var args = source.Start(mime: "text/html");
+        var args = source.Start(uri: endpoint, mime: "text/html");
         await args.Deferral.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.True(args.Cancel);
         var later = source.Start();
@@ -132,12 +141,14 @@ public sealed class WpfReceiptDownloadTests : IDisposable
         Assert.Empty(Directory.GetFiles(directory, "*.pdf"));
     }
 
-    [Fact]
-    public async Task CompletedFileWithWrongSignatureIsDeleted()
+    [Theory]
+    [InlineData(Endpoint)]
+    [InlineData(BareEndpoint)]
+    public async Task CompletedFileWithWrongSignatureIsDeleted(string endpoint)
     {
         var source = new Source();
         await using var receiver = Create(source);
-        var args = source.Start();
+        var args = source.Start(uri: endpoint);
         await args.Deferral.Task.WaitAsync(TimeSpan.FromSeconds(2));
         await File.WriteAllTextAsync(args.ResultFilePath, "not a PDF");
         args.Operation.SetState(ReceiptDownloadState.Completed);
@@ -270,8 +281,8 @@ public sealed class WpfReceiptDownloadTests : IDisposable
         Assert.Empty(Directory.GetFiles(directory));
     }
 
-    private WpfReceiptDownload Create(Source source, Func<string, CancellationToken, Task<bool>>? verify = null) =>
-        new(source, Origin, "run-one", StatementExportIdentity.CreateReceipt("测试公司", "0001", 9), directory,
+    private WpfReceiptDownload Create(Source source, Func<string, CancellationToken, Task<bool>>? verify = null, string origin = Origin) =>
+        new(source, origin, "run-one", StatementExportIdentity.CreateReceipt("测试公司", "0001", 9), directory,
             verify ?? ((_, _) => Task.FromResult(true)));
 
     public void Dispose() => Directory.Delete(directory, recursive: true);

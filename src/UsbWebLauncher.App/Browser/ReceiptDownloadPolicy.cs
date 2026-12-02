@@ -10,7 +10,8 @@ public static class ReceiptDownloadPolicy
         Uri.TryCreate(raw, UriKind.Absolute, out var uri) &&
         uri.Scheme == "https" && uri.Port == 443 && uri.UserInfo.Length == 0 &&
         string.Equals(uri.GetLeftPart(UriPartial.Authority), origin, StringComparison.OrdinalIgnoreCase) &&
-        Regex.IsMatch(uri.AbsolutePath, @"\A/NCCB/NECV6FileDownload_[0-9]+_LH\z", RegexOptions.CultureInvariant) &&
+        // CCB receipt attachments use numeric routes with or without the LH suffix.
+        Regex.IsMatch(uri.AbsolutePath, @"\A/NCCB/NECV6FileDownload_[0-9]+(?:_LH)?\z", RegexOptions.CultureInvariant) &&
         uri.Query.Length == 0 && uri.Fragment.Length == 0;
 
     public static bool IsPdf(string? mime, string? suggestedFileName)

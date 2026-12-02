@@ -41,6 +41,45 @@ public sealed class ReceiptDownloadPolicyTests
         => Assert.Equal(accepted, ReceiptDownloadPolicy.IsExpectedEndpoint(Origin, raw));
 
     [Theory]
+    [InlineData("https://b2b3.ccb.com", "08")]
+    [InlineData("https://b2b3.ccb.com", "09")]
+    [InlineData("https://xc.b2b3.ccb.com", "08")]
+    [InlineData("https://xc.b2b3.ccb.com", "123")]
+    public void AcceptsBareAndLhAttachmentRoutesOnTheCurrentBankOrigin(string origin, string version)
+    {
+        var endpoint = origin + "/NCCB/NECV6FileDownload_" + version;
+        Assert.True(ReceiptDownloadPolicy.IsExpectedEndpoint(origin, endpoint));
+        Assert.True(ReceiptDownloadPolicy.IsExpectedEndpoint(origin, endpoint + "_LH"));
+    }
+
+    [Theory]
+    [InlineData("/NCCB/NECV6FileDownload_")]
+    [InlineData("/NCCB/NECV6FileDownload_test")]
+    [InlineData("/NCCB/NECV6FileDownload_08_FW")]
+    [InlineData("/NCCB/NECV6FileDownload_08_extra")]
+    [InlineData("/NCCB/NECV6FileDownload_08/extra")]
+    [InlineData("/NCCB/NECV6FileDownload_08/")]
+    [InlineData("/NCCB/NECV6FileDownload_08?download=synthetic")]
+    [InlineData("/NCCB/NECV6FileDownload_08#fragment")]
+    [InlineData("/NCCB/NECV6B2BMainPlat_08_FW")]
+    public void BareRouteCompatibilityRejectsUnrecognizedRoutesOnBothBankOrigins(string path)
+    {
+        foreach (var origin in new[] { Origin, "https://xc.b2b3.ccb.com" })
+            Assert.False(ReceiptDownloadPolicy.IsExpectedEndpoint(origin, origin + path));
+    }
+
+    [Theory]
+    [InlineData("https://xc.b2b3.ccb.com", Origin)]
+    [InlineData(Origin, "https://xc.b2b3.ccb.com")]
+    [InlineData(Origin, "https://b2b3.ccb.com.evil.test")]
+    [InlineData(Origin, "https://user@b2b3.ccb.com")]
+    [InlineData(Origin, "https://b2b3.ccb.com:444")]
+    [InlineData(Origin, "http://b2b3.ccb.com")]
+    [InlineData(Origin, "blob:https://b2b3.ccb.com")]
+    public void BareRouteCompatibilityPreservesExactHttpsOrigin(string origin, string otherOrigin)
+        => Assert.False(ReceiptDownloadPolicy.IsExpectedEndpoint(origin, otherOrigin + "/NCCB/NECV6FileDownload_08"));
+
+    [Theory]
     [InlineData("https://evil.test")]
     [InlineData("http://b2b3.ccb.com")]
     [InlineData("https://b2b3.ccb.com/path")]
